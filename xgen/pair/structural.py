@@ -8,11 +8,10 @@
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 
 from .. import children as child_data
-from .. import generate, identity, languages, versioning
+from .. import generate, identity, languages, paths, versioning
 from ..errors import XgenError
 from ..proof import digest
 
@@ -63,8 +62,6 @@ def _render_side(side_dir: Path, kind: str, name: str, uuid: str,
                  synonym: str | None = None, model=None,
                  version: str | None = None,
                  xml_version: str = "2.20") -> None:
-    if side_dir.exists():
-        shutil.rmtree(side_dir)
     key = (kind, name)
     generate.build_configuration(
         side_dir, [key], model=model, version=version,
@@ -122,8 +119,8 @@ def _plan_collision(kind: str, base: dict, collection: str) -> dict:
             "left": base["uuid"],
             "right": right_id["uuid"],
         }],
-        "expected_compare": {"objects": 2, "changed": 0,
-                             "added": 1, "deleted": 1, "order_only": 0},
+        "expected_compare": {"objects": 0, "changed": 0,
+                             "added": 0, "deleted": 0, "order_only": 0},
         "compare_mapping": "ByObjectName",
         "merge_rule": "GetFromSecondConfiguration",
         "allow_deletion": False,
@@ -213,8 +210,6 @@ def _build_extension_adopted(dst: Path, *, model=None,
     profile = extensions.load_profile()
     base_objs = [(item["kind"], item["name"]) for item in profile["baseObjects"]]
     base_dir = dst / "base"
-    if dst.exists():
-        shutil.rmtree(dst)
     enum_name = next((n for k, n in base_objs if k == "Enum"), None)
     base_children = ({
         ("Enum", enum_name): {"enumValues": [child_data.child_data(
@@ -260,7 +255,15 @@ def build(kind: str, case: str, dst, *, model=None,
           child_kind: str = DEFAULT_CHILD) -> dict:
     """Собрать один структурный парный кейс (`left/`, `right/`, `pair.json`)."""
     dst = Path(dst)
+    paths.require_empty_output(dst)
     if case == "extension-adopted":
+        from ..cases import extensions
+
+        kinds = {obj["kind"] for obj in extensions.load_profile()["baseObjects"]}
+        if kind != "Configuration" and kind not in kinds:
+            raise StructuralPairError(
+                "extension-adopted не заимствует %s. Допустимы Configuration и %s"
+                % (kind, ", ".join(sorted(kinds))))
         return _build_extension_adopted(
             dst, model=model, version=version, xml_version=xml_version)
     collection = generate.collection_of(kind)
@@ -311,10 +314,12 @@ def build_all(kind: str, dst, *, model=None, version: str | None = None,
               child_kind: str = DEFAULT_CHILD) -> dict:
     """Собрать все структурные кейсы в подкаталоги `<dst>/<case>`."""
     dst = Path(dst)
+    paths.require_empty_output(dst)
     results = {}
     for case in CASES:
+        case_kind = "Configuration" if case == "extension-adopted" else kind
         results[case] = build(
-            kind, case, dst / case, model=model, version=version,
+            case_kind, case, dst / case, model=model, version=version,
             xml_version=xml_version, child_kind=child_kind)
     return {"schema_version": 1, "kind": kind, "cases": list(CASES),
             "documents": results}

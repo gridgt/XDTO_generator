@@ -11,7 +11,6 @@ import hashlib
 import json
 import random
 import re
-import shutil
 from pathlib import Path
 
 from .. import generate, identity, languages, paths, versioning
@@ -435,6 +434,8 @@ def build_all(model, dst, *, kinds: list[str] | None = None,
 
     rules = rules or variants.load_rules()
     constraints = constraints if constraints is not None else load_constraints()
+    dst = Path(dst)
+    paths.require_empty_output(dst)
     selected = (list(kinds) if kinds is not None
                 else generate.resolve_kinds(None, model, xml_version))
     objects, helper_input = [], []
@@ -452,6 +453,10 @@ def build_all(model, dst, *, kinds: list[str] | None = None,
             if specs:
                 _apply_specs(specs, objects, uuids, synonyms, markers,
                              children, overrides, helper_input)
+        if not objects:
+            raise PairwiseError(
+                "нет тестовых объектов pairwise, пропущено видов: %d. "
+                "Проверьте фильтры и --limit" % len(skipped))
         helper_specs = helpers.specs(helper_input)
         for spec in helper_specs:
             key = (spec["kind"], spec["name"])
@@ -459,9 +464,6 @@ def build_all(model, dst, *, kinds: list[str] | None = None,
             children[key] = helpers.children(spec)
             synonyms[key] = languages.items(spec.get("marker") or spec["name"])
             options[key] = {"modules": spec.get("modules", False), "help": False}
-        dst = Path(dst)
-        if dst.exists():
-            shutil.rmtree(dst)
         generate.build_configuration(
             dst, objects, model=model, version=version,
             xml_version=xml_version, object_uuids=uuids,
@@ -497,6 +499,8 @@ def build(model, kind: str, dst, *, limit: int | None = None,
     rules = rules or variants.load_rules()
     constraints = constraints if constraints is not None else load_constraints()
     with versioning.use(xml_version), versioning.use_model(model):
+        dst = Path(dst)
+        paths.require_empty_output(dst)
         factors, excluded = extract_factors(
             model, kind, rules=rules, limit=limit,
             only=only, exclude=exclude, constraints=constraints)
@@ -505,9 +509,6 @@ def build(model, kind: str, dst, *, limit: int | None = None,
         specs, row_records, factor_labels, cov = _row_specs(
             kind, factors, seed=seed, rules=rules, constraints=constraints)
 
-        dst = Path(dst)
-        if dst.exists():
-            shutil.rmtree(dst)
         objects, uuids, synonyms, markers, children, overrides = [], {}, {}, {}, {}, {}
         _apply_specs(specs, objects, uuids, synonyms, markers, children, overrides)
 

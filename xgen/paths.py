@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .errors import GenerateError
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA = PROJECT_ROOT / "data"
 TEMPLATES = DATA / "templates"
@@ -22,6 +24,12 @@ BODIES = DATA / "bodies"
 def ensure_dirs() -> None:
     for path in (DEFAULTS, KINDS, STANDARD, BODIES):
         path.mkdir(parents=True, exist_ok=True)
+
+
+def require_empty_output(dst: Path) -> None:
+    """Не смешивать результаты запусков и не удалять чужие файлы."""
+    if dst.exists() and (not dst.is_dir() or any(dst.iterdir())):
+        raise GenerateError("укажите новый или пустой каталог --dst: %s" % dst)
 
 
 def relative(path: Path) -> str:

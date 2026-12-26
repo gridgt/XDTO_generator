@@ -15,6 +15,7 @@ from ..errors import XgenError
 from ..platform import designer
 from ..platform import ibcmd as platform
 from ..platform import load as platform_load
+from ..proof import digest
 from ..progress import stage
 
 MERGE_SETTINGS_VERSION = "1.2"
@@ -185,13 +186,42 @@ def _xml_prop(tree: Path, tag: str, default: str = "") -> str:
     return default
 
 
+def _extension_transfer(left_tree, right_tree, name: str, uuid: str | None) -> dict:
+    """Применить единственную дельту extension-adopted в памяти без пересборки XML."""
+    left = digest.tree_files(left_tree, exclude=())
+    right = digest.tree_files(right_tree, exclude=())
+    target = "Configuration.xml"
+    try:
+        config = ET.fromstring(left[target]).find("{*}Configuration")
+    except (KeyError, ET.ParseError) as error:
+        raise MergeVerifyError("не удалось прочитать Configuration.xml") from error
+    if (config is None or not config.get("uuid")
+            or (uuid is not None and config.get("uuid") != uuid)
+            or config.findtext("{*}Properties/{*}Name") != name):
+        raise MergeVerifyError("не совпадает имя или UUID расширения")
+    tag = "ConfigurationExtensionPurpose"
+    purposes = config.findall("{*}Properties/{*}" + tag)
+    before = b"<ConfigurationExtensionPurpose>Customization</ConfigurationExtensionPurpose>"
+    if (len(purposes) != 1 or purposes[0].text != "Customization"
+            or left[target].count(before) != 1):
+        raise MergeVerifyError("ожидалось одно назначение Customization")
+    after = before.replace(b"Customization", b"AddOn")
+    left[target] = left[target].replace(before, after)
+    if left != right:
+        raise MergeVerifyError(
+            "перенос Customization → AddOn не воспроизводит правое дерево расширения")
+    return {"mode": "xml", "property": tag, "uuid": config.get("uuid"),
+            "left": "Customization", "right": "AddOn"}
+
+
 def verify_extension_pair(ibcmd, base_tree, left_tree, right_tree, work, *,
-                          ext_name: str,
+                          ext_name: str, ext_uuid: str | None = None,
                           platform_version: str = "8.3.27.2214",
                           xml_version: str = "2.20") -> dict:
     """Проверить пару CFE-расширений (`left`/`right`) над `base/` через `ibcmd`."""
     from ..verify import pair as pair_verify
 
+    transfer = _extension_transfer(left_tree, right_tree, ext_name, ext_uuid)
     purpose_flag = {
         "Customization": "customization", "AddOn": "add-on", "Patch": "patch",
     }
@@ -241,6 +271,8 @@ def verify_extension_pair(ibcmd, base_tree, left_tree, right_tree, work, *,
         "status": "platform_proven" if clean else "platform_normalized",
         "platform_version": platform_version,
         "xml_version": xml_version,
+        "transfer": transfer,
+        "platform_merge_performed": False,
         "extension": ext_name,
         "sides": sides,
     }

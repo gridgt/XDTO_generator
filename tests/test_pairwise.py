@@ -163,6 +163,33 @@ class BuildKind(unittest.TestCase):
                 (d2 / "pairwise.json").read_bytes())
             self.assertEqual(digest.tree_digest(d1), digest.tree_digest(d2))
 
+    def test_pairwise_keeps_existing_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            note = Path(tmp) / "notes.txt"
+            note.write_bytes(b"mine")
+            for kind in ("Catalog", "all"):
+                with self.subTest(kind=kind):
+                    with self.assertRaisesRegex(ValueError, "пустой каталог"):
+                        pairwise.build(self.model, kind, tmp, limit=2)
+                    self.assertEqual(list(Path(tmp).iterdir()), [note])
+                    self.assertEqual(note.read_bytes(), b"mine")
+
+    def test_cli_all_skipped_is_not_coverage(self):
+        import contextlib
+        import io
+
+        from xgen import cli
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "empty"
+            error = io.StringIO()
+            with contextlib.redirect_stderr(error):
+                rc = cli.main(["gen", "pairwise", "--kind", "all", "--limit", "1",
+                               "--version", "8.3.27.2214", "--dst", str(out)])
+            self.assertEqual(rc, 2)
+            self.assertIn("нет тестовых объектов", error.getvalue())
+            self.assertFalse(out.exists())
+
     def test_cli_pairwise_omitted_kind(self):
         from xgen import cli
 

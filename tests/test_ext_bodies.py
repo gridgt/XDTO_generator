@@ -112,6 +112,28 @@ class DeepExtBuilders(unittest.TestCase):
             text.index("TplByCode(MinCode)"),
             text.index("TplNotDeleted(Param)"))
 
+    def test_rights_order_matches_xml_from_short_tabular_descriptions(self):
+        from xgen import generate
+        from xgen.cases import expand
+
+        section = expand.child_data("TabularSection", {
+            "name": "Tab0", "attributes": ["TabAttr0"],
+        }, "Catalog", "Cat0")
+        xml = generate.render_object(
+            "Catalog", "Cat0", children={"tabularSections": [section]})
+        attr = ET.fromstring(xml).find(".//{*}TabularSection//{*}Attribute")
+        path = "Catalog.Cat0.TabularSection.Tab0.Attribute.TabAttr0"
+        self.assertEqual(files._rights_object_key(path)[0], attr.get("uuid"))
+        self.assertEqual(ext_builders.build_rights("DeepExtCfg"),
+                         ext_builders.build_rights(
+                             "DeepExtCfg", uuid_map={path: attr.get("uuid")}))
+        explicit = "00000000-0000-0000-0000-000000000001"
+        custom = expand.child_data("TabularSection", {
+            "name": "Tab0", "attributes": [{"name": "TabAttr0", "uuid": explicit}],
+        }, "Catalog", "Cat0")
+        self.assertEqual(custom["attributes"][0]["uuid"], explicit)
+        self.assertEqual(files._rights_object_key(path, {path: explicit})[0], explicit)
+
     def test_rights_object_key_aligns_with_tabular_attr_uuid_and_uuid_map(self):
         ts_attr_path = "Catalog.Cat0.TabularSection.Tab0.Attribute.TabAttr0"
         expected_uuid = children.child_data(

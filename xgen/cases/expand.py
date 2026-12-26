@@ -90,7 +90,11 @@ def child_data(kind: str, item: dict, parent_kind: str,
             continue
         child_kind = CHILD_KINDS.get(key)
         if child_kind:
-            data[key] = [child_data(child_kind, entry, kind, name)
+            # Тот же владелец реквизита, что в nested и при сортировке прав.
+            owner = ((name, parent_name)
+                     if kind == "TabularSection" and child_kind == "Attribute"
+                     else (kind, name))
+            data[key] = [child_data(child_kind, entry, *owner)
                          for entry in (value or [])]
         else:
             data[values.camel(key)] = text_value(value)

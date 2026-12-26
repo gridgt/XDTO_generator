@@ -379,6 +379,32 @@ class ExtensionMatrix(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_matrix_rejects_mixed_versions_without_touching_output(self):
+        out = self.tmp / "matrix"
+        extensions.build_extension_matrix(out, xml_version="2.22")
+        (out / "notes.txt").write_bytes(b"mine")
+
+        def snapshot():
+            return {p.relative_to(out): p.read_bytes()
+                    for p in out.rglob("*") if p.is_file()}
+
+        original = snapshot()
+        with self.assertRaisesRegex(GenerateError, "пустой каталог"):
+            extensions.build_extension_matrix(out, xml_version="2.20")
+        self.assertEqual(snapshot(), original)
+
+    def test_matrix_records_equivalent_states_without_dropping_variants(self):
+        out = self.tmp / "states"
+        extensions.build_extension_matrix(out, xml_version="2.22")
+        manifest = json.loads((out / "matrix_manifest.json").read_text("utf-8"))
+        variants = {v["id"]: v for v in manifest["variants"]}
+        checked = variants["property_state_Checked"]
+        auto = variants["property_state_CheckedAuto"]
+        self.assertEqual(auto["equivalent_to"], checked["id"])
+        self.assertEqual(auto["propertyState"], "CheckedAuto")
+        self.assertNotIn("equivalent_to", variants["property_state_CheckedManual"])
+        self.assertEqual(manifest["unique_variants"], len(variants) - 1)
+
     def test_matrix_kinds_version_gating(self):
         k20 = extensions.matrix_kinds("2.20")
         k21 = extensions.matrix_kinds("2.21")

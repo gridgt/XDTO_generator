@@ -21,6 +21,7 @@ from .. import children as child_mod
 from .. import generate, paths, textio, versioning
 from ..errors import GenerateError
 from ..model import versions as version_data
+from ..proof import digest
 from ..render import det_uuid, template_set
 
 PROFILE_PATH = paths.DATA / "extensions.json"
@@ -583,6 +584,7 @@ def build_extension_matrix(dst, *, name: str = "ТестМатрица",
     """Собрать полную матрицу расширений: все виды, PropertyState, события, 8.5.4."""
     profile = load_profile()
     root = Path(dst)
+    paths.require_empty_output(root)
     kinds = matrix_kinds(xml_version)
     all_objects = [(k, "Баз%s" % k) for k in kinds]
     common = {
@@ -607,6 +609,14 @@ def build_extension_matrix(dst, *, name: str = "ТестМатрица",
     _build_matrix_form_events(root, common, profile, written, manifest)
     _build_matrix_resilience(root, common, xml_version, profile,
                              written, manifest)
+    by_digest = {}
+    for variant in manifest["variants"]:
+        checksum = digest.tree_digest(root / variant["id"], exclude=())
+        if checksum in by_digest:
+            variant["equivalent_to"] = by_digest[checksum]
+        else:
+            by_digest[checksum] = variant["id"]
+    manifest["unique_variants"] = len(by_digest)
     manifest_path = root / "matrix_manifest.json"
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     manifest_path.write_text(

@@ -412,8 +412,12 @@ def _cmd_verify(args) -> int:
         print("пара не доказана: %s" % error, file=sys.stderr)
         return 2
     changed = result["compare"]
-    print("%s: изменён %s, свойств %d, отчёт %s/compare.json"
-          % (args.set, changed["object"], len(changed["properties"]), args.set))
+    if "states" in changed:
+        print("%s: %s, различий %d, отчёт %s/compare.json"
+              % (args.set, changed["object"], len(changed["states"]), args.set))
+    else:
+        print("%s: изменён %s, свойств %d, отчёт %s/compare.json"
+              % (args.set, changed["object"], len(changed["properties"]), args.set))
     status = result["evidence"]["status"]
     return 0 if status == "platform_proven" else 2
 

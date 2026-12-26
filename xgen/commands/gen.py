@@ -592,6 +592,7 @@ def _verify_structural_case(args, pair_merge, ibcmd, designer, base_work: Path,
         return pair_merge.verify_extension_pair(
             ibcmd, path / doc["base_dir"], path / "left", path / "right",
             base_work / name, ext_name=doc["object"]["name"],
+            ext_uuid=doc["object"]["uuid"],
             platform_version=args.version or "unknown",
             xml_version=args.xml_version)
     merge_opts = doc.get("expected_merge") or {}
@@ -634,19 +635,28 @@ def pair_structural(args) -> int:
         print("структурная пара не собралась: %s" % error, file=sys.stderr)
         return 2
     for name, path, doc in case_dirs:
-        print("%s/%s -> %s" % (args.kind, name, path))
+        print("%s/%s -> %s" % (doc["kind"], name, path))
+        if doc.get("adopted_objects"):
+            print("  заимствованы: %s" % ", ".join(doc["adopted_objects"]))
     if not getattr(args, "verify", False):
         return 0
     ibcmd, designer = verify_set._executables(args)
     base_work = verify_set._work(args, target)
     failed = False
     for name, path, doc in case_dirs:
-        res = _verify_structural_case(
-            args, pair_merge, ibcmd, designer, base_work, name, path, doc)
+        try:
+            res = _verify_structural_case(
+                args, pair_merge, ibcmd, designer, base_work, name, path, doc)
+        except pair_merge.MergeVerifyError as error:
+            print("%s: %s" % (name, error), file=sys.stderr)
+            failed = True
+            continue
         (path / "merge.json").write_text(
             json.dumps(res, ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8")
-        print("%s %s/%s: %s" % (res["invariant"], args.kind, name, res["status"]))
+        print("%s %s/%s: %s" % (res["invariant"], doc["kind"], name, res["status"]))
+        if res.get("platform_merge_performed") is False:
+            print("  назначение перенесено в XML, платформенное объединение не выполнялось")
         if res["status"] != "platform_proven":
             failed = True
     return 2 if failed else 0

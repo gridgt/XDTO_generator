@@ -139,8 +139,31 @@ def build_cf(ibcmd, work: Path, tree: Path, cf: Path,
     return Path(cf)
 
 
-def check_report(document: dict, report: dict) -> dict:
-    """В отчёте должен быть ровно заявленный объект и хотя бы одно свойство."""
+def _check_collision(document: dict, report: dict, mapping: str) -> dict:
+    """По имени объекты равны, по UUID каждый есть только на одной стороне."""
+    name, kind = document["object"]["name"], document["kind"]
+    objects = report["objects"]
+    if mapping == "ByObjectName":
+        expected = []
+    elif mapping == "ByObjectIDs":
+        expected = ["only_in_first", "only_in_second"]
+    else:
+        raise PairVerifyError("неизвестный режим сопоставления: %s" % mapping)
+    states = sorted(item["state"] for item in objects)
+    if (states != expected or (report.get("configuration") or {}).get("properties")
+            or any(item["kind"] != kind or item["name"] != name for item in objects)):
+        raise PairVerifyError(
+            "collision %s для %s.%s: ожидались %s, получены %s"
+            % (mapping, kind, name, expected, states))
+    return {"object": "%s.%s" % (kind, name), "kind": kind,
+            "properties": [], "states": states}
+
+
+def check_report(document: dict, report: dict, *, mapping: str | None = None) -> dict:
+    """Проверить фактические различия с учётом сценария и сопоставления."""
+    if document.get("case") == "structural/collision":
+        return _check_collision(
+            document, report, mapping or document.get("compare_mapping") or "ByObjectIDs")
     expected = document["object"]
     objects = list(report.get("objects", []))
     root = report.get("configuration")
@@ -327,18 +350,22 @@ def verify(ibcmd, designer_exe, pair_dir, work, *, platform_version: str,
            report_type: str = "Brief", language: str | None = None) -> dict:
     """Собрать `.cf` обеих сторон и прогнать `/CompareCfg`."""
     pair_dir = Path(pair_dir)
+    document = json.loads((pair_dir / "pair.json").read_text(encoding="utf-8"))
+    if document.get("case") == "structural/extension-adopted":
+        raise PairVerifyError(
+            "для CFE с общей базой используйте gen pair-structural "
+            "--case extension-adopted --verify в новом каталоге")
     work = Path(work).resolve()
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
-    document = json.loads((pair_dir / "pair.json").read_text(encoding="utf-8"))
     if mapping is None:
         mapping = document.get("compare_mapping") or "ByObjectIDs"
 
     report = _sides_with_retry(ibcmd, designer_exe, pair_dir / "left",
                                pair_dir / "right", work, mapping=mapping,
                                report_type=report_type, language=language)
-    checked = check_report(document, report)
+    checked = check_report(document, report, mapping=mapping)
     cf, platform_dirs, normalization, clean = _save_pair_artifacts(
         work, pair_dir, report)
     status = "platform_proven" if clean else "platform_normalized"
