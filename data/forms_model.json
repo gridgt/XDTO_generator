@@ -979,12 +979,6 @@
       "type": "CheckBoxField",
       "properties": [
         {
-          "name": "CheckBoxType",
-          "type": "CheckBoxType",
-          "form": "enum",
-          "default": null
-        },
-        {
           "name": "ThreeState",
           "type": "boolean",
           "form": "boolean",
@@ -1265,6 +1259,12 @@
           "type": "OnMainServerUnavalableBehavior",
           "form": "enum",
           "default": "Auto"
+        },
+        {
+          "name": "CheckBoxType",
+          "type": "CheckBoxType",
+          "form": "enum",
+          "default": null
         },
         {
           "name": "DisplayImportance",
@@ -1639,12 +1639,6 @@
       "type": "RadioButtonField",
       "properties": [
         {
-          "name": "RadioButtonType",
-          "type": "RadioButtonType",
-          "form": "enum",
-          "default": null
-        },
-        {
           "name": "ItemWidth",
           "type": "decimal",
           "form": "number",
@@ -1919,6 +1913,12 @@
           "type": "OnMainServerUnavalableBehavior",
           "form": "enum",
           "default": "Auto"
+        },
+        {
+          "name": "RadioButtonType",
+          "type": "RadioButtonType",
+          "form": "enum",
+          "default": null
         },
         {
           "name": "DisplayImportance",

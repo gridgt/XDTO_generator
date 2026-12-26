@@ -208,7 +208,7 @@ def build(dst, *, version: str | None = None,
                 children=children_data,
                 modules=spec.get("modules", False), help=False,
                 external=external, indexes=False,
-                xml_version=xml_version)
+                xml_version=xml_version, config_name="Матрица")
             objects.append((spec["kind"], spec["name"]))
 
         _configuration(root, objects, model=model, xml_version=xml_version)

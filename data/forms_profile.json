@@ -279,28 +279,6 @@
           }
         ]
       },
-      "CheckBoxField": {
-        "anchored": [
-          {
-            "anchor": "FooterDataPath",
-            "offset": 0.5,
-            "tags": [
-              "CheckBoxType"
-            ]
-          }
-        ]
-      },
-      "RadioButtonField": {
-        "anchored": [
-          {
-            "anchor": "FooterDataPath",
-            "offset": 0.5,
-            "tags": [
-              "RadioButtonType"
-            ]
-          }
-        ]
-      },
       "Table": {
         "anchored": [
           {
@@ -416,6 +394,19 @@
           {
             "tag": "DefaultButton",
             "xml": "<DefaultButton>true</DefaultButton>"
+          }
+        ]
+      },
+      {
+        "id": "button-main-on-default-221",
+        "element": "Button",
+        "prop": "DefaultButton",
+        "value": "true",
+        "since": "2.21",
+        "add": [
+          {
+            "tag": "ButtonImportance",
+            "xml": "<ButtonImportance>Main</ButtonImportance>"
           }
         ]
       },
