@@ -595,8 +595,10 @@ def _verify_structural_case(args, pair_merge, ibcmd, designer, base_work: Path,
             platform_version=args.version or "unknown",
             xml_version=args.xml_version)
     merge_opts = doc.get("expected_merge") or {}
+    expected_side = merge_opts.get("expected_side", "right")
     return pair_merge.verify_merge(
         ibcmd, designer, path / "left", path / "right", base_work / name,
+        expected_tree=path / expected_side,
         objects=merge_opts.get("objects"),
         rule=merge_opts.get("rule", "GetFromSecondConfiguration"),
         relation=merge_opts.get("relation", "ConfigurationsNotRelated"),
