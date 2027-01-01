@@ -1,0 +1,16 @@
+{
+  "source": "Сравнение вариантов XDTO 8.3.27.2214 с четырьмя наборами XML. Служебные виды и свойства расширений исключались до подсчёта значений.",
+  "service_kinds": [
+    "MDObjectBase", "MetaDataObject", "ExternalReport", "ExternalDataProcessor",
+    "StandardAttributeDescription", "StandardTabularSectionDescription"
+  ],
+  "extension_only": ["ObjectBelonging", "ExtendedConfigurationObject"],
+  "note": "В исходном подсчёте вместе с ExternalProperty исключали пары, которых не было ни в одном наборе при наличии объектов этого вида. Значения этих свойств остались в выборке.",
+  "extra_excluded_pairs": {
+    "8.3.27.2214": [
+      "CommonModule.Client",
+      "Configuration.SynchronousExtensionAndAddInCallUseMode",
+      "Configuration.DefaultConstantForm"
+    ]
+  }
+}

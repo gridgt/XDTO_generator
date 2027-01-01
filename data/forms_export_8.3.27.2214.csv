@@ -1,0 +1,18 @@
+type;property;value;setting;verdict;returned
+InputField;MultipleValuesPicture;;"form; table column; number; date; catalog ref; value list; multiline; list choice; value list, list choice";dropped;
+InputField;MultipleValuePictureShape;Square;form;changed;Rect
+Page;ChildrenAlign;TitlesLeftDataLeft;page;changed;ItemsLeftTitlesLeft
+Page;ChildrenAlign;TitlesLeftDataRight;page;changed;ItemsRightTitlesLeft
+Page;ChildrenAlign;TitlesRightDataLeft;page;changed;ItemsLeftTitlesRight
+Page;ChildrenAlign;TitlesRightDataRight;page;changed;ItemsRightTitlesRight
+UsualGroup;ChildrenAlign;TitlesLeftDataLeft;plain;changed;ItemsLeftTitlesLeft
+UsualGroup;ChildrenAlign;TitlesLeftDataRight;plain;changed;ItemsRightTitlesLeft
+UsualGroup;ChildrenAlign;TitlesRightDataLeft;plain;changed;ItemsLeftTitlesRight
+UsualGroup;ChildrenAlign;TitlesRightDataRight;plain;changed;ItemsRightTitlesRight
+UsualGroup;Representation;GroupBox;plain;changed;StrongSeparation
+UsualGroup;Representation;Line;plain;dropped;
+UsualGroup;Representation;Margin;plain;changed;NormalSeparation
+Form;ChildrenAlign;TitlesLeftDataLeft;common form;changed;ItemsLeftTitlesLeft
+Form;ChildrenAlign;TitlesLeftDataRight;common form;changed;ItemsRightTitlesLeft
+Form;ChildrenAlign;TitlesRightDataLeft;common form;changed;ItemsLeftTitlesRight
+Form;ChildrenAlign;TitlesRightDataRight;common form;changed;ItemsRightTitlesRight

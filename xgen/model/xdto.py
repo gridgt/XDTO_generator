@@ -76,6 +76,7 @@ class Property:
     is_xml_attribute: bool  # form = "Attribute" (сериализуется атрибутом)
     lower: int | None
     upper: int | None
+    default: str | None = None
 
     @property
     def is_primitive(self):
@@ -109,6 +110,7 @@ def _parse_property(element):
         is_xml_attribute=element.get("form") == "Attribute",
         lower=_int_attr(element, "lowerBound"),
         upper=upper,
+        default=element.get("default"),
     )
 
 

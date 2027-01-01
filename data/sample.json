@@ -1,0 +1,7 @@
+{
+  "source": "Манифест gen matrix --kind Configuration --all-values --platform-cases, 8.3.27.2214, XML 2.20. Индексы с нуля, без DefaultConstantForm.",
+  "cases": [0, 3, 5, 8, 19, 21, 23, 83, 84, 85, 86, 102, 104, 105, 108, 109, 111, 112, 114, 115, 117, 118, 119, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 161],
+  "filled": [14, 16, 18, 26, 29, 31, 33, 35, 37, 39, 45, 48, 51, 54, 57, 60, 63, 66, 69, 72, 77, 80, 88, 90, 93, 95, 97, 99, 101, 156, 159],
+  "standalone": 42,
+  "permission": "<app:permission><app:permission>Location</app:permission><app:use>true</app:use></app:permission>"
+}

@@ -481,7 +481,8 @@ def verify(ibcmd_exe, designer_exe, set_dir, work, *,
             _load_tree(ibcmd_exe, designer_exe, case_main, case_dir)
             case_ib = case_main / "ib"
             case_platform = case_work / "platform"
-            if designer_exe is not None:
+            if designer_exe is not None and case.get(
+                    "expected_status") != "same_as_default":
                 case_cf = case_work / "case.cf"
                 ok, output = platform.save_config(
                     ibcmd_exe, case_main, case_ib, case_cf)

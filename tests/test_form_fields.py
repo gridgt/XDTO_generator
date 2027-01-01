@@ -121,6 +121,21 @@ class Version221(unittest.TestCase):
 
 
 class Profile(unittest.TestCase):
+    def test_export_observations(self):
+        import csv
+        from xgen import paths
+
+        probe = form_model.profile()["cases"]["export_observations"][0]
+        rows = [(kind, item["property"], value, "changed", result)
+                for item in probe["changed"] for kind in item["kinds"]
+                for value, result in item["values"].items()]
+        rows.extend((item["kind"], item["property"], item["value"], "dropped", "")
+                    for item in probe["dropped"])
+        with (paths.DATA / probe["sample"]).open(encoding="utf-8") as stream:
+            self.assertCountEqual(rows, [
+                (r["type"], r["property"], r["value"], r["verdict"], r["returned"])
+                for r in csv.DictReader(stream, delimiter=";")])
+
     def test_rules_come_from_data_with_provenance(self):
         document = form_model.profile()
         self.assertTrue(document.get("source"))
@@ -212,6 +227,112 @@ class Platform837(unittest.TestCase):
 
 
 class Cases(unittest.TestCase):
+    def test_full_root_domains_and_owners(self):
+        from unittest import mock
+        from xgen import values, versioning
+
+        owners = {"AutoTime": "Document", "UsePostingMode": "Document",
+                  "AutoShowState": "Report",
+                  "ViewModeApplicationOnSetReportResult": "Report",
+                  "ChildrenAlign": "Catalog"}
+        with versioning.use("2.20"), values.use_all_values(True), \
+                mock.patch.object(form_model, "kinds", return_value=()):
+            cases = list(form_fields.owned_specs("Catalog", None, True))
+            for prop in form_model.root_properties():
+                name = prop["name"]
+                if name not in owners:
+                    continue
+                actual = []
+                for owner, case in cases:
+                    if case["element_kind"] != "Form" or case["property"] != name:
+                        continue
+                    self.assertEqual(owner, owners[name])
+                    xml = ET.fromstring(form_fields.render(owner, "Тест", case))
+                    actual.append(xml.findtext("{*}" + name))
+                self.assertEqual(actual, form_model.enums()[prop["type"]])
+            limited = form_fields.root_specs("Document", 2, True)
+            self.assertEqual(sum(c["property"] == "AutoTime" for c in limited), 2)
+        regular = form_fields.root_specs("Document", include_default=True)
+        self.assertNotIn("CurrentOrFirst", [
+            c["value"]["described"] for c in regular if c["property"] == "AutoTime"])
+
+    def test_explicit_empty_picture_and_defaults(self):
+        from xgen import values, versioning
+
+        with versioning.use("2.20"), values.use_all_values(True):
+            cases = form_fields.specs("InputField", include_default=True)
+            picture = next(c for c in cases if c["property"] == "MultipleValuesPicture")
+            self.assertIn("<MultipleValuesPicture/>",
+                          form_fields.render("Catalog", "Тест", picture))
+            pictures = [ET.fromstring(form_fields.render("Catalog", "Тест", c))
+                        for c in cases if c["property"] == "MultipleValuesPicture"]
+            self.assertEqual({p.findtext(".//{*}MultipleValuesPicture/{*}Ref")
+                              for p in pictures},
+                             {None, "StdPicture.AddListItem", "StdPicture.Refresh"})
+            default = next(c for c in cases if c["property"] == "Visible"
+                           and c["same_as_default"])
+            self.assertIn("<Visible>true</Visible>",
+                          form_fields.render("Catalog", "Тест", default))
+            self.assertFalse(any(c["same_as_default"]
+                                 for c in form_fields.specs("InputField")))
+
+    def test_unsupported_include_default(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        from unittest import mock
+        from xgen import cli
+
+        for command, flags in (("pair", []), ("matrix", ["--kind", "Configuration"]),
+                               ("matrix", ["--no-forms"]), ("combine", ["--no-forms"])):
+            with self.subTest(command=command, flags=flags), redirect_stderr(StringIO()) as err, \
+                    mock.patch("xgen.commands.gen.pair", return_value=0), \
+                    mock.patch("xgen.commands.gen.matrix", return_value=0), \
+                    mock.patch("xgen.commands.gen.combine_mode", return_value=0):
+                self.assertEqual(cli.main(["gen", command, "--include-default", *flags]), 2)
+                self.assertIn("--include-default", err.getvalue())
+
+    def test_matrix_and_combine_limits(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+        from xgen import cli
+        from xgen.model import xdto
+
+        for command in ("matrix", "combine"):
+            for flags, expected in (([], 2), (["--all-values"], None),
+                                    (["--all-values", "--form-limit", "1"], 1)):
+                with self.subTest(command=command, flags=flags), \
+                        tempfile.TemporaryDirectory() as tmp, \
+                        mock.patch.object(xdto.XDToModel, "from_source",
+                                          return_value=CatalogModel()), \
+                        mock.patch.object(form_fields, "owned_specs",
+                                          return_value=[]) as cases, \
+                        mock.patch("builtins.print"):
+                    self.assertEqual(cli.main([
+                        "gen", command, "--kind", "Catalog", "--dst", tmp,
+                        "--include-default", *flags]), 0)
+                    cases.assert_called_once_with("Catalog", expected, True)
+                    manifest = Path(tmp) / "_manifest.json"
+                    self.assertEqual(json.loads(manifest.read_text(
+                        encoding="utf-8"))["form_limit"], expected)
+
+    def test_cli_form_limits(self):
+        from unittest import mock
+        from xgen import cli, values
+        from xgen.cases import form_elements
+
+        for command, module in (("form-fields", form_fields),
+                                ("form-elements", form_elements)):
+            with mock.patch.object(module, "specs", return_value=[]) as specs, \
+                    mock.patch("builtins.print"):
+                self.assertEqual(cli.main([
+                    "gen", command, "--kind", "Catalog", "--limit", "1",
+                    "--all-values", "--form-limit", "3", "--include-default"]), 0)
+                self.assertEqual(specs.call_args.kwargs["limit"], 3)
+                self.assertTrue(specs.call_args.kwargs["include_default"])
+            self.assertFalse(values.all_values())
+
     def test_thousands_of_cases(self):
         counts = form_fields.count()
         self.assertGreaterEqual(counts["kinds"], 30)

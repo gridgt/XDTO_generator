@@ -728,7 +728,8 @@ def build(model, kind: str, dst, *, version: str | None = None,
           family_filter: str | None = None,
           all_values: bool = False, compatibility: str | None = None,
           bodies: bool = False, config_name: str = "Конфигурация",
-          check: bool = False, include_standard: bool = False) -> dict:
+          check: bool = False, include_standard: bool = False,
+          include_default: bool = False) -> dict:
     """Собрать набор вариантов вида в `<dst>/<Kind>/`."""
     root = Path(dst) / kind
     root.parent.mkdir(parents=True, exist_ok=True)
@@ -743,7 +744,7 @@ def build(model, kind: str, dst, *, version: str | None = None,
                 compatibility=compatibility, bodies=bodies,
                 config_name=config_name, check=check,
                 include_standard=include_standard,
-                previous_root=root)
+                include_default=include_default, previous_root=root)
         if check:
             return document
         _replace_root(staging, root)
@@ -758,13 +759,14 @@ def _build(staging: Path, model, kind: str, *, version: str | None,
            property_filter: str | None, family_filter: str | None,
            all_values: bool, compatibility: str | None, bodies: bool,
            config_name: str, check: bool, include_standard: bool,
-           previous_root: Path) -> dict:
+           include_default: bool, previous_root: Path) -> dict:
     include_standard = (include_standard
                         or variant_catalog.family_requested(
                             family_filter, "standard"))
     catalog = variant_catalog.collect(
         model, kind, limit=limit, all_values=all_values, bodies=bodies,
-        config_name=config_name, include_standard=include_standard)
+        config_name=config_name, include_standard=include_standard,
+        include_default=include_default)
     base = catalog["identity"]
     base_children = catalog["base_children"]
     profiles = catalog.get("baselines") or {}
@@ -775,7 +777,8 @@ def _build(staging: Path, model, kind: str, *, version: str | None,
     for path in ["base", *sorted(profiles)]:
         children = (base_children if path == "base"
                     else profiles[path]["children"])
-        baseline_target_files = dict(_target_body_files(kind, []))
+        overrides = profiles.get(path, {}).get("overrides", [])
+        baseline_target_files = dict(_target_body_files(kind, overrides))
         if path != "base":
             baseline_target_files.update(
                 profiles[path].get("target_files") or {})
@@ -785,7 +788,7 @@ def _build(staging: Path, model, kind: str, *, version: str | None,
             baseline_target_files)
         failures = _build_config(
             directory, model, kind, base, children, helper_specs,
-            overrides=[], target_files=baseline_target_files,
+            overrides=overrides, target_files=baseline_target_files,
             version=version, xml_version=xml_version,
             compatibility=compatibility)
         if failures:
@@ -854,7 +857,8 @@ def _build(staging: Path, model, kind: str, *, version: str | None,
                 relative for relative
                 in set(baseline_files) | set(case_files)
                 if baseline_files.get(relative) != case_files.get(relative))
-            if not changed:
+            same = candidate.get("expected_status") == "same_as_default"
+            if not changed and not same:
                 excluded.append({
                     "key": candidate["key"], "family": candidate["family"],
                     "property": candidate["property"],
@@ -881,7 +885,7 @@ def _build(staging: Path, model, kind: str, *, version: str | None,
                     declared, target_rel,
                     derived=_derived_xml(kind, root_declared),
                     presence=candidate.get("presence"))
-            elif extra_files:
+            elif extra_files or same:
                 delta = []
             else:
                 raise VariantsBuildError(
@@ -908,7 +912,11 @@ def _build(staging: Path, model, kind: str, *, version: str | None,
                                         if is_helper else
                                         "тело объекта отсутствует у варианта")}
                 delta.append(entry)
-            if not delta:
+            if same:
+                # На входе умолчание может быть записано явно. После
+                # выгрузки ожидаем полного совпадения с базой.
+                delta = []
+            elif not delta:
                 excluded.append({
                     "key": candidate["key"], "family": candidate["family"],
                     "property": candidate["property"],

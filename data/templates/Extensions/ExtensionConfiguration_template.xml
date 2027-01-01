@@ -38,6 +38,9 @@
 			{{/if}}
 			<NamePrefix>{{extension.namePrefix}}</NamePrefix>
 			<ConfigurationExtensionCompatibilityMode>{{extension.compatibilityMode}}</ConfigurationExtensionCompatibilityMode>
+			{{#if extension.defaultRunMode}}
+			<DefaultRunMode>{{extension.defaultRunMode}}</DefaultRunMode>
+			{{/if}}
 			<ScriptVariant>{{extension.scriptVariant}}</ScriptVariant>
 			<DefaultRoles>
 				{{#each extension.defaultRoles}}

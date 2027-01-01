@@ -2,6 +2,12 @@
   "schema_version": 1,
   "note": "Значения, которые платформа отвергает при загрузке. Перенесено из gen_xdto_matrix.PLATFORM_REFUSED; вариант не создаётся, отказ виден в карте покрытия.",
   "refused": [
+    {"kind": "ExternalDataSource", "property": "Table.Field.Type",
+     "value": "composite", "platform_version": "8.3.27.2214",
+     "reason": "Поле не может иметь составной тип"},
+    {"kind": "ExternalDataSource", "property": "Cube.DimensionTable.Field.Type",
+     "value": "composite", "platform_version": "8.3.27.2214",
+     "reason": "Поле не может иметь составной тип"},
     {"kind": "CommonForm", "property": "FormType", "value": "Ordinary",
      "reason": "ordinary form drops the managed form body on export"},
     {"kind": "ExchangePlan", "property": "IncludeConfigurationExtensions",

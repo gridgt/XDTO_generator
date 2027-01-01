@@ -15,10 +15,12 @@ from __future__ import annotations
 import json
 import os
 import sys
+from collections import Counter
 from pathlib import Path
+from typing import Literal
 
 from .. import (children, defaults, form_model, generate, languages, paths,
-                textio, versioning)
+                textio, values, versioning)
 from ..cases import form_fields, helpers, variants
 from ..model import xdto
 from ..render import template_set
@@ -57,16 +59,31 @@ def _configuration(root: Path, objects, model=None,
     generate.write_languages(root, xml_version, model=model, codes=active)
 
 
+def _keep_unique_uuids(pending):
+    """После исключений оставляем UUID по владельцу только у повторов."""
+    counts = Counter(uid for _, spec, _ in pending for uid in spec.get("child_uuids", ()))
+    for kind, spec, text in pending:
+        for original, scoped in spec.get("child_uuids", {}).items():
+            if counts[original] == 1:
+                text = text.replace('uuid="%s"' % scoped, 'uuid="%s"' % original)
+        yield kind, spec, text
+
+
 def build(dst, *, version: str | None = None,
           xml_version: str = "2.20", limit: int | None = None,
-          with_forms: bool = True, form_limit: int | None = 2,
+          with_forms: bool = True, form_limit: int | None | Literal["auto"] = "auto",
+          include_default: bool = False,
           form_parent: str = "Catalog", kinds=None,
           bodies: bool = False, model=None,
-          source: str = "platform", edt_dir=None, langs=None) -> dict:
+          source: str = "platform", edt_dir=None, langs=None,
+          platform_cases: bool = False) -> dict:
+    if form_limit == "auto":
+        form_limit = None if values.all_values() else 2
     if model is None:
         model = xdto.XDToModel.from_source(
             version, source=source, edt_dir=edt_dir)
-    rules = variants.load_rules()
+    rules = (variants.platform_rules(model, version) if platform_cases
+             else variants.load_rules())
     root = Path(dst)
     objects = []
     helper_objects = []
@@ -106,6 +123,13 @@ def build(dst, *, version: str | None = None,
                     model, kind, kind + "_Base", rules=rules, limit=limit,
                     bodies=bodies, xml_version=xml_version,
                     config_name="Матрица"):
+                if platform_cases and spec.get("eds_target"):
+                    from ..cases import eds
+
+                    refusal = eds.refusal(spec, version)
+                    if refusal:
+                        excluded.append(refusal)
+                        continue
                 blocked = next((ref for ref in sorted(blocked_helper_refs)
                                 if ref in text), None)
                 if blocked:
@@ -139,9 +163,14 @@ def build(dst, *, version: str | None = None,
                 helper_specs = preview
         if needs_form_model and not (with_forms or bodies):
             form_model.require_complete()
-        for kind, spec, text in pending:
-            _write(root / generate.collection_of(kind)
-                   / (spec["name"] + ".xml"), text)
+        for kind, spec, text in (_keep_unique_uuids(pending) if platform_cases else pending):
+            path = root / generate.collection_of(kind) / (spec["name"] + ".xml")
+            if platform_cases and (spec.get("property") or "").endswith(
+                    ".BinaryDataStorageLocationUse"):
+                # Сохранить явное Use до того, как платформа опустит умолчание.
+                textio.write_binary(path, textio.encode_xml(text))
+            else:
+                _write(path, text)
             generated_texts.append(text)
             objects.append((kind, spec["name"]))
             # Спецификация нужна помощникам: по overrides видно WriteMode.
@@ -163,28 +192,29 @@ def build(dst, *, version: str | None = None,
 
         form_count = 0
         if with_forms:
-            for case in form_fields.specs(limit=form_limit):
-                parent = "%s_%s" % (form_parent,
+            for owner, case in form_fields.owned_specs(
+                    form_parent, form_limit, include_default):
+                parent = "%s_%s" % (owner,
                                     case["uuid"].replace("-", "")[:32])
                 form_name = "Форма1"
                 text = generate.render_object(
-                    form_parent, parent,
+                    owner, parent,
                     children={"forms": [{"name": form_name}]})
-                _write(root / generate.collection_of(form_parent)
+                _write(root / generate.collection_of(owner)
                        / (parent + ".xml"), text)
                 generated_texts.append(text)
-                data = children.child_data("Form", form_name, form_parent,
+                data = children.child_data("Form", form_name, owner,
                                            parent)
-                form_text = generate.render_child(form_parent, "Form", data)
-                _write(root / generate.collection_of(form_parent) / parent
+                form_text = generate.render_child(owner, "Form", data)
+                _write(root / generate.collection_of(owner) / parent
                        / "Forms" / (form_name + ".xml"), form_text)
                 generated_texts.append(form_text)
-                body_text = form_fields.render(form_parent, parent, case)
-                _write(root / generate.collection_of(form_parent) / parent
+                body_text = form_fields.render(owner, parent, case)
+                _write(root / generate.collection_of(owner) / parent
                        / "Forms" / form_name / "Ext" / "Form.xml", body_text)
                 generated_texts.append(body_text)
-                objects.append((form_parent, parent))
-                helper_objects.append({"kind": form_parent, "name": parent})
+                objects.append((owner, parent))
+                helper_objects.append({"kind": owner, "name": parent})
                 form_count += 1
 
         only = None
@@ -246,7 +276,8 @@ def combine(args) -> int:
                          version=args.version, xml_version=args.xml_version,
                          limit=args.limit,
                          with_forms=not args.no_forms,
-                         form_limit=args.form_limit,
+                         form_limit=getattr(args, "form_limit", "auto"),
+                         include_default=getattr(args, "include_default", False),
                          kinds=args.kinds, bodies=args.bodies,
                          source=source, edt_dir=edt_dir,
                          langs=getattr(args, "languages", None))

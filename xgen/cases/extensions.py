@@ -364,6 +364,7 @@ def _build_root_config_data(ctx: dict, declarations: str) -> dict:
         "missingActions": res["actionOnExtendedConfigurationObjectsMissing"],
         "namePrefix": ctx["prefix"],
         "compatibilityMode": ctx["compatibility_mode"],
+        "defaultRunMode": ctx.get("default_run_mode"),
         "scriptVariant": profile["adoptedDefaults"]["scriptVariant"],
         "defaultRoles": ["Role.%s" % ctx["default_role"]],
         "hasCaption": ctx["has_caption"],
@@ -494,6 +495,7 @@ def build_extension(dst, *, name: str = "ТестРасширение",
                     adopted_children: dict[str, list[dict]] | None = None,
                     predefined_items: dict[str, dict] | None = None,
                     form_call_type: str | None = None,
+                    default_run_mode: str | None = None,
                     model=None) -> list[Path]:
     """Собрать дерево выгрузки расширения конфигурации (CFE)."""
     profile = load_profile()
@@ -507,6 +509,7 @@ def build_extension(dst, *, name: str = "ТестРасширение",
         "profile": profile, "name": name, "prefix": prefix, "purpose": purpose,
         "base_path": Path(base_dir) if base_dir else None,
         "xml_version": xml_version, "compatibility_mode": compatibility_mode,
+        "default_run_mode": default_run_mode,
         "keep_mapping_by_ids": keep_mapping_by_ids,
         "res": _normalize_resilience(resilience, profile),
         "has_resilience": versioning.at_least(xml_version, profile["resilienceSince"]),

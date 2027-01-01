@@ -91,6 +91,7 @@
 | `authoritative`-флаг: истина только у прогона, не у шаблона | `tests/test_order.py` |
 | XSD → JSON и проверка порядка (подсказка, не истина) | `tests/test_order.py` |
 | Линтер пустышек: литералы, GUID, дубли имён | `tests/test_lint.py` |
+| `coverage-variants` сравнивает значения XDTO с нативной выгрузкой, отмечает пустые примеры, проверяет умолчания и учитывает отказы. В CSV виден результат по каждому варианту, в Markdown — итоги по типам и причины исключений. | `tests/test_coverage_variants.py`, [описание команды](README.md#какие-варианты-сохранила-платформа) |
 | `omit_empty`: пустое значение = элемент не пишется | `tests/test_render.py` |
 | Режим `pair` (проект) | `PAIR_MODE.md` |
 | Режим `gen variants`: `base/` + по конфигурации на вариант, baseline-профили, дельты и кеш платформенной проверки | `VARIANTS.md`, `tests/test_variants.py` |

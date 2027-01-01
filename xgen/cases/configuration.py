@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 from .. import defaults, identity, languages, paths, textio, values, versioning
@@ -59,11 +60,10 @@ EXPECTED = {
 # Платформа не сохраняет значение (input_only): не делаем вид, что
 # проверяем вариант, — такие свойства в матрицу не попадают.
 UNSTORED_PROPERTIES = frozenset({"RequiredMobileApplicationPermissions"})
-EXTENSION_ONLY = frozenset({
+EXTENSION_ROOT = frozenset({
     "ConfigurationExtensionPurpose",
     "KeepMappingToExtendedConfigurationObjectsByIDs",
-    "SynchronousExtensionAndAddInCallUseMode",
-    "DefaultConstantForm",
+    "ConfigurationExtensionCompatibilityMode",
 })
 
 
@@ -127,9 +127,9 @@ def _content_states(limit: int | None = None, model=None) -> list[dict]:
     return states
 
 
-SKIP_OVERRIDE_PROPERTIES = EXTENSION_ONLY | {
+SKIP_OVERRIDE_PROPERTIES = EXTENSION_ROOT | {
+    "SynchronousExtensionAndAddInCallUseMode",
     "DatabaseTablespacesUseMode",
-    "ConfigurationExtensionCompatibilityMode",
 }
 SKIP_OVERRIDE_VALUES = {
     "CompatibilityMode": {"DontUse"},
@@ -400,7 +400,8 @@ def write_root_files(base_dir, files: dict | None) -> None:
 def build_matrix(dst, model, *, version: str | None = None,
                  xml_version: str = "2.20", limit: int | None = 2,
                  compatibility: str | None = None,
-                 bodies: bool = True, body: str | None = None) -> dict:
+                 bodies: bool = True, body: str | None = None,
+                 platform_cases: bool = False) -> dict:
     """Собрать по каталогу на каждый вариант корня."""
     from .. import versioning
 
@@ -408,19 +409,26 @@ def build_matrix(dst, model, *, version: str | None = None,
         return _build_matrix(dst, model, version=version,
                              xml_version=xml_version, limit=limit,
                              compatibility=compatibility,
-                             bodies=bodies, body=body)
+                             bodies=bodies, body=body,
+                             platform_cases=platform_cases)
 
 
-def _apply_case_overrides(case_dir: Path, item: dict, model) -> None:
+def _apply_case_overrides(case_dir: Path, item: dict, model,
+                          platform_cases: bool = False, aliases: dict | None = None) -> None:
     prop_name = item["property"]
     described = item.get("described")
     skip_override = (
         prop_name in SKIP_OVERRIDE_PROPERTIES
         or described in SKIP_OVERRIDE_VALUES.get(prop_name, ()))
-    if not item["overrides"] or skip_override:
+    if not item["overrides"] or prop_name == "DefaultConstantForm":
+        return
+    if skip_override and not platform_cases:
         return
     path = case_dir / "Configuration.xml"
     text = path.read_text(encoding="utf-8-sig")
+    # В XML 2.20 платформа читает старое имя, а выгружает новое.
+    if aliases:
+        text = variants.use_alias(text, prop_name, aliases)
     overrides = list(item["overrides"])
     if prop_name == "CompatibilityMode":
         run_mode = COMPATIBILITY_RUN_MODE.get(described)
@@ -433,7 +441,7 @@ def _apply_case_overrides(case_dir: Path, item: dict, model) -> None:
         raise ConfigurationCaseError(
             "%s: %s" % (item["property"], error)) from error
     text = filter_model(text, model, kind="Configuration")
-    if described in OMIT_PROPERTY_VALUES.get(prop_name, ()):
+    if not platform_cases and described in OMIT_PROPERTY_VALUES.get(prop_name, ()):
         import re
 
         text = re.sub(
@@ -443,20 +451,68 @@ def _apply_case_overrides(case_dir: Path, item: dict, model) -> None:
     textio.write_xml(path, text)
 
 
+def _reset_case_directory(root: Path, item: dict) -> Path:
+    directory = root / item["name"]
+    if directory.exists():
+        shutil.rmtree(directory)
+    return directory
+
+
+def _extension_case(root: Path, item: dict, xml_version: str, model) -> dict:
+    """Для проверки режима совместимости достаточно корня и основной роли."""
+    from . import extensions
+
+    prop = item["property"]
+    value = item["described"]
+    directory = _reset_case_directory(root, item)
+    extensions.build_extension(
+        directory, base_objects=[], include_own=False,
+        default_run_mode=COMPATIBILITY_RUN_MODE.get(value),
+        xml_version=xml_version, model=model)
+    path = directory / "Configuration.xml"
+    overrides = list(item["overrides"])
+    if prop != "Synonym":
+        overrides.append({"property": "Synonym", "value": values.local(item["marker"])})
+    text = values.apply_overrides(path.read_text(encoding="utf-8-sig"), overrides)
+    textio.write_xml(path, text)
+    return {"name": item["name"], "property": prop, "value": value}
+
+
+def _platform_items(items, root, xml_version, model, aliases):
+    """Разделить варианты до создания каталогов и подсчёта объектов."""
+    cases, extensions, excluded = [], [], []
+    missing = {"DefaultConstantForm": "В основной конфигурации нет тега DefaultConstantForm"}
+    if not aliases and not defaults.configuration(model=model)["legacySynchronousExtension"]:
+        for prop in variants.platform_profile()["aliases"]["Configuration"]:
+            missing[prop] = "В шаблоне нет тега, замена имени для этой сборки не проверена"
+    for item in items:
+        prop = item["property"]
+        if prop in missing:
+            excluded.append({"name": item["name"], "property": prop,
+                             "value": item["described"], "reason": missing[prop]})
+        elif prop in EXTENSION_ROOT:
+            extensions.append(_extension_case(root, item, xml_version, model))
+        else:
+            cases.append(item)
+    return cases, extensions, excluded
+
+
 def _build_matrix(dst, model, *, version: str | None = None,
                   xml_version: str = "2.20", limit: int | None = 2,
                   compatibility: str | None = None,
-                  bodies: bool = True, body: str | None = None) -> dict:
+                  bodies: bool = True, body: str | None = None,
+                  platform_cases: bool = False) -> dict:
     """Реализация `build_matrix` под активным форматом выгрузки."""
     from .. import generate
 
     root = Path(dst)
     items = specs(model, limit=limit, bodies=bodies, body=body)
+    aliases = {}
+    if platform_cases:
+        aliases = variants.platform_aliases(version).get("Configuration", {})
+        items, extensions, excluded = _platform_items(items, root, xml_version, model, aliases)
     for item in items:
-        case_dir = root / item["name"]
-        if case_dir.exists():
-            import shutil
-            shutil.rmtree(case_dir)
+        case_dir = _reset_case_directory(root, item)
         objects = list(item.get("helpers") or [])
         options = {(kind, name): {"modules": False, "help": False}
                    for kind, name in objects}
@@ -465,7 +521,7 @@ def _build_matrix(dst, model, *, version: str | None = None,
             version=version, xml_version=xml_version,
             compatibility_mode=compatibility,
             object_options=options)
-        _apply_case_overrides(case_dir, item, model)
+        _apply_case_overrides(case_dir, item, model, platform_cases, aliases)
         write_root_files(case_dir, item.get("root_files"))
     document = {
         "schema_version": 1,
@@ -480,6 +536,9 @@ def _build_matrix(dst, model, *, version: str | None = None,
             for item in items
         ],
     }
+    if platform_cases:
+        document["extensions"] = extensions
+        document["excluded"] = excluded
     root.mkdir(parents=True, exist_ok=True)
     (root / "_manifest.json").write_text(
         json.dumps(document, ensure_ascii=False, indent=2) + "\n",

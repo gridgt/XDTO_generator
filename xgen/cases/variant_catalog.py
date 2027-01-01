@@ -118,7 +118,8 @@ def property_cases(model, kind: str, base_name: str, *,
                    limit: int | None = None,
                    all_values: bool = False,
                    base_children: dict | None = None,
-                   include_standard: bool = False):
+                   include_standard: bool = False,
+                   include_default: bool = False):
     """Кейсы свойств объекта (и стандартных реквизитов) из `variants.specs`."""
     rules = rules or variants.load_rules()
     specs = variants.specs(model, kind, base_name, rules, limit,
@@ -144,7 +145,7 @@ def property_cases(model, kind: str, base_name: str, *,
                 "семейство %s подключается отдельным этапом" % family,
                 described))
             continue
-        if spec.get("same_as_default"):
+        if spec.get("same_as_default") and not include_default:
             excluded.append(_excluded(
                 prop, family, "значение совпадает с базовым", described))
             continue
@@ -180,7 +181,8 @@ def property_cases(model, kind: str, base_name: str, *,
             "mode": "",
             "baseline": "base",
             "overrides": overrides,
-            "expected_status": "stored",
+            "expected_status": ("same_as_default" if spec.get("same_as_default")
+                                else "stored"),
         })
     return cases, excluded
 
@@ -740,11 +742,25 @@ def presence_cases(model, kind: str, base: dict,
     return cases, excluded
 
 
+def _default_profiles(cases: list[dict], profiles: dict, base_children: dict | None):
+    """Сравниваем умолчание с базой, где заданы те же связанные свойства."""
+    for case in cases:
+        if case["family"] != "property" or case["expected_status"] != "same_as_default":
+            continue
+        companions = [item for item in case["overrides"]
+                      if item["property"] != case["property"]]
+        if companions:
+            path = "b/%02d" % (len(profiles) + 1)
+            profiles[path] = {"children": base_children or None, "overrides": companions}
+            case["baseline"] = path
+
+
 def collect(model, kind: str, *, rules: dict | None = None,
             limit: int | None = None,
             all_values: bool = False, bodies: bool = False,
             config_name: str = "Конфигурация",
-            include_standard: bool = False) -> dict:
+            include_standard: bool = False,
+            include_default: bool = False) -> dict:
     """Полный (до фильтров) каталог кандидатов одного вида."""
     rules = rules or variants.load_rules()
     if not generate.has_template(kind):
@@ -754,7 +770,7 @@ def collect(model, kind: str, *, rules: dict | None = None,
     cases, excluded = property_cases(
         model, kind, base["name"], rules=rules, limit=limit,
         all_values=all_values, base_children=base_children or None,
-        include_standard=include_standard)
+        include_standard=include_standard, include_default=include_default)
     child_cases_list, child_excluded, profiles = child_property_cases(
         model, kind, base, base_children or None, rules=rules, limit=limit)
     cases.extend(child_cases_list)
@@ -789,6 +805,8 @@ def collect(model, kind: str, *, rules: dict | None = None,
             model, kind, base, config_name=config_name)
         cases.extend(body_list)
         excluded.extend(body_excluded)
+    if include_default:
+        _default_profiles(cases, profiles, base_children)
     return {
         "kind": kind,
         "collection": generate.collection_of(kind),

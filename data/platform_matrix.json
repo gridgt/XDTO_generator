@@ -1,0 +1,20 @@
+{
+  "source": "Импорт и экспорт XML 2.20 через ibcmd 8.3.27.2214",
+  "templateOwner": "Catalog",
+  "sectionAttributes": {
+    "Catalog": [{"name": "LineNumber", "FillChecking": "ShowError"}]
+  },
+  "declarations": [
+    "ActiveDocument",
+    "GeographicalSchema"
+  ],
+  "aliases": {
+    "CommonModule": {
+      "Client": "ClientOrdinaryApplication"
+    },
+    "Configuration": {
+      "SynchronousExtensionAndAddInCallUseMode": "SynchronousPlatformExtensionAndAddInCallUseMode"
+    }
+  },
+  "platform_version": "8.3.27.2214"
+}

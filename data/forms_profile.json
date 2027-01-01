@@ -627,6 +627,40 @@
     }
   },
   "cases": {
+    "export_observations": [
+      {
+        "platform_version": "8.3.27.2214",
+        "xml_version": "2.20",
+        "source": "Импорт и выгрузка управляемых форм через ibcmd. Выборка из verdicts.csv по изменённым и потерянным значениям из missing.csv.",
+        "sample": "forms_export_8.3.27.2214.csv",
+        "changed": [
+          {
+            "kinds": ["Form", "Page", "UsualGroup"],
+            "property": "ChildrenAlign",
+            "values": {
+              "TitlesLeftDataLeft": "ItemsLeftTitlesLeft",
+              "TitlesLeftDataRight": "ItemsRightTitlesLeft",
+              "TitlesRightDataLeft": "ItemsLeftTitlesRight",
+              "TitlesRightDataRight": "ItemsRightTitlesRight"
+            }
+          },
+          {
+            "kinds": ["UsualGroup"],
+            "property": "Representation",
+            "values": {"GroupBox": "StrongSeparation", "Margin": "NormalSeparation"}
+          },
+          {
+            "kinds": ["InputField"],
+            "property": "MultipleValuePictureShape",
+            "values": {"Square": "Rect"}
+          }
+        ],
+        "dropped": [
+          {"kind": "UsualGroup", "property": "Representation", "value": "Line"},
+          {"kind": "InputField", "property": "MultipleValuesPicture", "value": ""}
+        ]
+      }
+    ],
     "absent_values": [
       {
         "kind": "*",

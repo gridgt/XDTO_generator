@@ -39,6 +39,46 @@ def load_rules(template_root=None) -> dict:
 
 
 @lru_cache(maxsize=None)
+def platform_profile() -> dict:
+    return json.loads((paths.DATA / "platform_matrix.json").read_text(encoding="utf-8"))
+
+
+def platform_aliases(version: str | None) -> dict:
+    profile = platform_profile()
+    return profile["aliases"] if version == profile["platform_version"] else {}
+
+
+def platform_rules(model, version: str | None = None) -> dict:
+    """Отдельная копия правил для матрицы с явными значениями."""
+    rules = load_rules()
+    profile = platform_profile()
+    aliases_by_kind = platform_aliases(version)
+    excluded = dict(rules["excludedByKind"])
+    for kind, aliases in aliases_by_kind.items():
+        excluded[kind] = [p for p in excluded.get(kind, []) if p not in aliases]
+    by_kind = dict(rules["propertyValuesByKind"])
+    available = model.enum_values("TemplateType")
+    types = [t for t in profile["declarations"] if t in available]
+    common = by_kind["CommonTemplate"]
+    common_types = common["TemplateType"] + types
+    if values.all_values():
+        common_types = list(available)
+        types = [t for t in available if t != "SpreadsheetDocument"]
+    by_kind["CommonTemplate"] = dict(common, TemplateType=common_types)
+    return dict(rules, platformCases=True, excludedByKind=excluded,
+                platformMatrix=profile, aliases=aliases_by_kind,
+                propertyValuesByKind=by_kind, declarations=types)
+
+
+def use_alias(text: str, prop: str, aliases: dict) -> str:
+    """Старое имя заменяет новое только в тегах свойства."""
+    source = aliases.get(prop)
+    if not source or "<%s>" % prop in text:
+        return text
+    return re.sub(r"(</?)%s(?=>)" % re.escape(source), r"\g<1>" + prop, text)
+
+
+@lru_cache(maxsize=None)
 def template_text(kind: str) -> str:
     """Текст шаблона вида или его детей (`*<Kind>_template.xml`)."""
     own = paths.TEMPLATES / ("%s_template.xml" % kind)
@@ -280,8 +320,9 @@ def _specs(model, kind: str, base_name: str | None = None,
                "children": base_children or None,
                "synonym": {"kind": kind, "role": "default"}}]
     self_paths = rules.get("selfPaths") or {}
+    aliases = rules.get("aliases", {}).get(kind, {})
     for prop in values.testable(model, kind, rules):
-        if not present(kind, prop):
+        if not present(kind, prop) and prop.name not in aliases:
             continue
         self_path = self_paths.get(prop.name)
         variants_for_prop = (_self_states(kind, prop, self_path)

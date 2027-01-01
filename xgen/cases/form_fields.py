@@ -2,15 +2,27 @@
 
 Один кейс — один элемент формы, у которого явно задано одно свойство.
 Значение, равное `default` из XSD, не печатается платформой, поэтому такой
-кейс не отличается от базового и пропускается.
+кейс не отличается от базового и по умолчанию пропускается.
 """
 
 from __future__ import annotations
 
 from xml.sax.saxutils import escape
 
-from .. import form_model, identity, versioning
+from .. import form_model, identity, values, versioning
 from ..bodies import forms
+
+
+def _observations() -> dict:
+    """В полном режиме повторяем пробы, где платформа заменила или потеряла значение."""
+    if values.all_values():
+        build = form_model.active_document().get("platform_version")
+        for row in form_model.profile()["cases"].get("export_observations", ()):
+            if row["xml_version"] == versioning.current() and (
+                    not build or row["platform_version"] == build):
+                return row
+    return {}
+
 
 def _skipped_value(kind: str, prop: str, value: str) -> bool:
     current = versioning.current()
@@ -24,7 +36,10 @@ def _skipped_value(kind: str, prop: str, value: str) -> bool:
         if expected not in ("*", value):
             continue
         if item.get("kind") in ("*", kind):
-            return True
+            return not any(
+                kind in row["kinds"] and prop == row["property"]
+                and value in row["values"]
+                for row in _observations().get("changed", ()))
     for item in rules.get("absent_props_legacy") or []:
         if ((kind, prop) == (item.get("kind"), item.get("property"))
                 and not versioning.at_least(current, item.get("since"))):
@@ -126,10 +141,23 @@ def root_specs(owner_kind: str = "Catalog", limit: int | None = None,
                 "value": value,
                 "same_as_default": same,
             }
-            if render(owner_kind, "Форма", item) == base_form:
+            # Каркас уже содержит часть значений владельца. В полном
+            # наборе оставляем и их под собственными маркерами.
+            if not (values.all_values() or (same and include_default)) and \
+                    render(owner_kind, "Форма", item) == base_form:
                 continue
             result.append(item)
     return result
+
+
+def _element_domain(kind: str, prop: dict, limit: int | None) -> list[dict]:
+    # Пустой тег из контрольной пробы дополняет обычный домен картинок.
+    domain = form_model.domain(prop, element_kind=kind)
+    for row in _observations().get("dropped", ()):
+        if (kind, prop["name"], "") == (row["kind"], row["property"], row["value"]):
+            return [{"described": "", "empty_tag": True},
+                    *(dict(item, probe=True) for item in domain)][:limit]
+    return domain[:limit]
 
 
 def specs(element: str | None = None, limit: int | None = None,
@@ -162,15 +190,12 @@ def specs(element: str | None = None, limit: int | None = None,
         for prop in form_model.properties(kind_name):
             if not form_model.is_testable(prop, kind_name):
                 continue
-            domain = form_model.domain(prop, element_kind=kind_name)
-            if limit is not None:
-                domain = domain[:limit]
-            for value in domain:
+            for value in _element_domain(kind_name, prop, limit):
                 same = value["described"] == prop.get("default")
                 if same and not include_default:
                     continue
-                if _skipped_value(kind_name, prop["name"],
-                                  str(value["described"])):
+                if not (value.get("empty_tag") or value.get("probe")) and _skipped_value(
+                        kind_name, prop["name"], str(value["described"])):
                     continue
                 case = identity.variant(
                     "Form.%s" % kind_name, prop["name"], value["described"],
@@ -187,6 +212,24 @@ def specs(element: str | None = None, limit: int | None = None,
                     "same_as_default": same,
                 })
     return result
+
+
+def owned_specs(owner_kind: str, limit: int | None, include_default: bool):
+    """Общие кейсы пишем один раз, свойства других владельцев — у них."""
+    for case in specs(limit=limit, include_default=include_default,
+                      owner_kind=owner_kind):
+        yield owner_kind, case
+    if not values.all_values():
+        return
+    remaining = _owner_root_props(owner_kind)
+    table = form_model.profile()["model"]["root_owner_properties"]
+    for owner, names in table.items():
+        if remaining.isdisjoint(names):
+            continue
+        for case in root_specs(owner, limit, include_default):
+            if case["property"] in remaining:
+                yield owner, case
+        remaining.difference_update(names)
 
 
 def render(kind: str, object_name: str, case: dict,
@@ -231,7 +274,8 @@ def render(kind: str, object_name: str, case: dict,
     if case.get("element_kind") == "Form":
         return forms.set_root_property(text, case.get("property"), inner)
     return forms.add_model_element(text, case["element_kind"], case["name"],
-                                   case.get("property"), inner or "",
+                                   case.get("property"),
+                                   None if value.get("empty_tag") else inner or "",
                                    data_path=data_path, attrs=attrs)
 
 

@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+import json
+
 from .. import children, generate, identity, languages, paths, values, versioning
 from ..bodies import files as body_files
 from ..render import det_uuid, template_set
@@ -256,6 +258,22 @@ def cube_variant(eds_name: str, cube: str = CUBE) -> dict:
         data["generatedTypes"] = _generated("Cube", eds_name, cube)
         data["dimensionTables"] = []
     return data
+
+
+def refusal(spec: dict, version: str | None) -> dict | None:
+    """В реестре хранится класс типа, в манифесте — конкретное значение."""
+    if spec["eds_property"] != "Type":
+        return None
+    value = values.describe(spec["value"])
+    if value.count("<v8:Type>") < 2:
+        return None
+    path = paths.DATA / "refused.json"
+    for rule in json.loads(path.read_text(encoding="utf-8"))["refused"]:
+        if (rule.get("platform_version", version) == version
+                and rule["kind"] == spec["kind"] and rule["property"] == spec["property"]
+                and rule["value"] == "composite"):
+            return dict(rule, name=spec["name"], value=value)
+    return None
 
 
 def specs(model, rules: dict, limit: int | None = None) -> list[dict]:

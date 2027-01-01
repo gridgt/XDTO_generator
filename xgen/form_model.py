@@ -10,10 +10,12 @@ from __future__ import annotations
 import json
 import re
 import xml.etree.ElementTree as ET
+from collections import Counter
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from . import paths, versioning
+from . import paths, values, versioning
 from .errors import XgenError
 
 # Сложные/структурные свойства без автономного скалярного домена.
@@ -122,7 +124,10 @@ def _parse_form_xdto(root):
                 for prop in object_type.findall(_XDTO + "property")
                 if prop.get("form") != "Attribute"
             ]
-            types[name] = {"base": base, "props": props}
+            attributes = {p.get("name"): _local_type(p.get("type"))
+                          for p in object_type.findall(_XDTO + "property")
+                          if p.get("form") == "Attribute"}
+            types[name] = {"base": base, "props": props, "attributes": attributes}
     return types, local_enums, predefined
 
 
@@ -136,7 +141,7 @@ def _form_of_type(type_name, all_enums):
     return None
 
 
-def _flatten_props(types, all_enums, name, seen=None):
+def _flatten_props(types, all_enums, name, seen=None, skipped=None):
     """Свойства типа с наследованием; порядок — базовый тип, затем свои."""
     seen = set(seen or ())
     info = types.get(name)
@@ -146,18 +151,24 @@ def _flatten_props(types, all_enums, name, seen=None):
     result = []
     base = info["base"]
     if base and base in types and base not in seen:
-        result.extend(_flatten_props(types, all_enums, base, seen))
+        result.extend(_flatten_props(types, all_enums, base, seen, skipped))
+    if skipped is not None:
+        skipped.update(info.get("attributes", {}))
     known = {item["name"] for item in result}
     for prop_name, prop_type, default in info["props"]:
-        if prop_name in ("id", "name") or prop_name in known:
+        if prop_name in known:
             continue
         form = _form_of_type(prop_type, all_enums)
-        if form is None:
+        if form is None or prop_name in ("id", "name"):
+            if skipped is not None:
+                skipped[prop_name] = prop_type if form else None
             continue
+        prop = {"name": prop_name, "type": prop_type or "",
+                "form": form, "default": default}
         if default is None and form == "enum" and prop_type in all_enums:
-            default = all_enums[prop_type][0]
-        result.append({"name": prop_name, "type": prop_type or "",
-                       "form": form, "default": default})
+            prop["default"] = all_enums[prop_type][0]
+            prop["inferred_default"] = True
+        result.append(prop)
         known.add(prop_name)
     return result
 
@@ -189,24 +200,46 @@ def _build_form_model(path, types, all_enums, predefined, rules):
     """Собрать итоговую модель из разобранных типов и профиля данных."""
     model_rules = rules.get("model", {})
     ignored = _ignored_props(model_rules, predefined)
+    removed = model_rules.get("removed_enum_values") or {}
+    excluded = Counter()
+
+    def value_count(typ):
+        return 2 if typ == "boolean" else len(all_enums.get(typ, ()))
+
+    def properties_of(name):
+        skip = ignored.get("*", set()) | ignored.get(name, set())
+        skipped = {}
+        props = _flatten_props(types, all_enums, name, skipped=skipped)
+        kept = []
+        for prop in props:
+            skipped.pop(prop["name"], None)
+            typ = prop["type"]
+            if prop["name"] in skip:
+                excluded["form"] += 1
+                excluded["form_values"] += value_count(typ)
+            else:
+                kept.append(prop)
+                if typ in removed:
+                    excluded["removed"] += len(set(all_enums.get(typ, ())) & set(removed[typ]))
+        for typ in skipped.values():
+            if typ is None:
+                excluded["complex"] += 1
+            else:
+                excluded["attribute"] += 1
+                excluded["attribute_values"] += value_count(typ)
+        return kept
+
     kinds_list = []
     for kind_name in [item["element"] for item in document()["kinds"]]:
         if kind_name not in types:
             continue
-        skip = ignored.get("*", set()) | ignored.get(kind_name, set())
-        props = [prop for prop in _flatten_props(types, all_enums, kind_name)
-                 if prop["name"] not in skip]
         kinds_list.append({"element": kind_name, "type": kind_name,
-                           "properties": props})
-    root_props = []
-    if "Form" in types:
-        skip = ignored.get("*", set()) | ignored.get("Form", set())
-        root_props = [prop for prop in _flatten_props(types, all_enums, "Form")
-                      if prop["name"] not in skip]
-    removed = model_rules.get("removed_enum_values") or {}
+                           "properties": properties_of(kind_name)})
+    root_props = properties_of("Form")
     all_enums = _apply_removed_enums(all_enums, removed)
     return {"schema_version": 1, "source": str(path), "kinds": kinds_list,
-            "root_properties": root_props,
+            "root_properties": root_props, "ignored_count": excluded["form"],
+            "excluded": dict(excluded),
             "predefined_children": predefined, "enums": all_enums}
 
 
@@ -283,9 +316,11 @@ def _is_skipped_path(prop: dict, element_kind: str | None = None) -> bool:
         skipped.get("*") or ())
 
 
-def domain(prop: dict, limit: int = 4,
+def domain(prop: dict, limit: int | None | Literal["auto"] = "auto",
            element_kind: str | None = None) -> list[dict]:
     """Значения свойства: `[{text, xml, described}]`."""
+    if limit == "auto":
+        limit = None if values.all_values() else 4
     form = prop.get("form")
     default = prop.get("default")
     if form == "boolean":
@@ -303,8 +338,8 @@ def domain(prop: dict, limit: int = 4,
         return [{"text": str(first), "described": str(first)},
                 {"text": str(second), "described": str(second)}]
     if form == "enum":
-        values = enums().get(prop.get("type")) or []
-        return [{"text": value, "described": value} for value in values[:limit]]
+        items = enums().get(prop.get("type")) or []
+        return [{"text": value, "described": value} for value in items[:limit]]
     if form == "localized":
         from . import languages
 

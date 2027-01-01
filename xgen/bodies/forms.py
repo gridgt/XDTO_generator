@@ -426,7 +426,7 @@ def set_root_property(text: str, prop: str | None = None,
 
 
 def add_model_element(text: str, element_kind: str, name: str,
-                      prop: str | None = None, value_xml: str = "",
+                      prop: str | None = None, value_xml: str | None = "",
                       data_path: str = "Объект", attrs: str = "") -> str:
     """Элемент любого вида из XSD-модели, с одним явным свойством."""
     first = max_id(text) + 1
