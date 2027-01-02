@@ -1,0 +1,30 @@
+{
+  "source": "Состав заимствованных объектов из проб расширений образца",
+  "objects": {
+    "extra_kinds": ["Language"],
+    "children": {
+      "ChartOfAccounts": ["AccountingFlag", "ExtDimensionAccountingFlag"],
+      "Task": ["AddressingAttribute"],
+      "DocumentJournal": ["Column"],
+      "Document": ["Template", "Command"],
+      "ExternalDataSource": ["Table", "Cube", "Function"],
+      "Table": ["Field"],
+      "Cube": ["DimensionTable"],
+      "IntegrationService": ["IntegrationServiceChannel"],
+      "HTTPService": ["URLTemplate"],
+      "URLTemplate": ["Method"],
+      "WebService": ["Operation"],
+      "Operation": ["Parameter"],
+      "CalculationRegister": ["Recalculation"]
+    },
+    "collections": {
+      "Table": "Tables", "Cube": "Cubes", "DimensionTable": "DimensionTables",
+      "Template": "Templates", "Recalculation": "Recalculations"
+    },
+    "roles": {
+      "IntegrationServiceChannel": [["IntegrationServiceChannelManager", "Manager"]],
+      "Recalculation": [["RecalculationRecord", "Record"], ["RecalculationManager", "Manager"], ["RecalculationRecordSet", "RecordSet"]]
+    },
+    "options": {"Template": {"templateType": "SpreadsheetDocument"}}
+  }
+}

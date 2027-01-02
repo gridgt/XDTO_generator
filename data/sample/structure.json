@@ -1,0 +1,13 @@
+{
+  "dateTime": "2024-01-01T00:00:00",
+  "ShortCutType": "F9",
+  "AdjustableBoolean": "<Common>false</Common>",
+  "Form": "<AutoCommandBar name=\"\" id=\"-1\"/>",
+  "FormattedStringType": "<v8:item><v8:lang>ru</v8:lang><v8:content>Пример</v8:content></v8:item>",
+  "AdditionSource": "<Item>Элемент1</Item><Type>SearchStringRepresentation</Type>",
+  "TypeDescription": "<v8:Type>xs:string</v8:Type>",
+  "properties": {
+    "Source": "<Source><lf:elementId>2</lf:elementId><lf:additionId>0</lf:additionId></Source>",
+    "Parameter": "<Parameter xsi:nil=\"true\"/>"
+  }
+}

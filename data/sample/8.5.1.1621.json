@@ -1,0 +1,46 @@
+{
+  "platform_version": "8.5.1.1621",
+  "xml_version": "2.21",
+  "source": "XDTO и выгрузка ibcmd 8.5.1.1621. Индексы с нуля в матрице Configuration с --all-values --platform-cases.",
+  "variants": 9499,
+  "root_counts": [202, 21],
+  "probe_omissions": true,
+  "panel_properties": ["RowActionsPanel", "SelectedItemsActionsPanel"],
+  "separate_children": {
+    "AutoCommandBar": ["RowActionsPanel", "SelectedItemsActionsPanel"],
+    "SearchControlAddition": ["RowActionsPanel", "SelectedItemsActionsPanel"],
+    "SearchStringAddition": ["RowActionsPanel", "SelectedItemsActionsPanel"],
+    "Table": [
+      "CalendarField", "ChartField", "CheckBoxField", "DendrogramField", "FormattedDocumentField",
+      "GanttChartField", "GeographicalSchemaField", "GraphicalSchemaField", "HTMLDocumentField",
+      "InputField", "LabelField", "PDFDocumentField", "PeriodField", "PictureField", "PlannerField",
+      "ProgressBarField", "RadioButtonField", "RowActionsPanel", "SelectedItemsActionsPanel",
+      "SpreadSheetDocumentField", "TextDocumentField", "TrackBarField"
+    ],
+    "ViewStatusAddition": ["RowActionsPanel", "SelectedItemsActionsPanel"]
+  },
+  "variant_refusals": [
+    {"area": "form", "type": "Table", "property": "RowActionsShowType", "value": "ShowAlways",
+     "message": "Несоответствие свойства и элемента данных XDTO: Свойство: 'RowActionsShowType'"}
+  ],
+  "aliases": {
+    "CommonModule": {"Client": "ClientOrdinaryApplication"},
+    "Configuration": {"SynchronousExtensionAndAddInCallUseMode": "SynchronousPlatformExtensionAndAddInCallUseMode"}
+  },
+  "refused": [
+    {"kind": "ExternalDataSource", "property": "Table.Field.Type", "value": "composite", "reason": "Поле не может иметь составной тип"},
+    {"kind": "ExternalDataSource", "property": "Cube.DimensionTable.Field.Type", "value": "composite", "reason": "Поле не может иметь составной тип"}
+  ],
+  "cases": [144, 145, 146, 187, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168, 169],
+  "groups": {
+    "144": [3, 8, 19, 21, 23, 107, 110, 129, 132, 135, 136, 138, 147, 152, 192, 199, 200],
+    "145": [5, 108, 111, 131, 139, 149],
+    "146": [112, 150],
+    "187": [113, 141, 151],
+    "154": [142]
+  },
+  "rename": {"187": {"DefaultConstantsForm": "DefaultConstantForm"}},
+  "filled": [14, 16, 18, 26, 29, 31, 33, 35, 37, 39, 45, 48, 51, 54, 57, 60, 63, 66, 69, 72, 75, 78, 81, 84, 87, 90, 93, 96, 101, 104, 115, 117, 120, 122, 124, 126, 128, 187, 190, 195, 197],
+  "standalone": 42,
+  "permission": "<app:permission><app:permission>Location</app:permission><app:use>true</app:use></app:permission>"
+}

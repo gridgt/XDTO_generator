@@ -1,4 +1,21 @@
 {
+  "platform_version": "8.3.27.2214",
+  "xml_version": "2.20",
+  "profiles": {
+    "8.5.1.1621": "sample/8.5.1.1621.json",
+    "8.5.4.2145": "sample/8.5.4.2145.json"
+  },
+  "variants": 8126,
+  "root_counts": [163, 21],
+  "separate_children": {
+    "Table": [
+      "CalendarField", "ChartField", "CheckBoxField", "DendrogramField", "FormattedDocumentField",
+      "GanttChartField", "GeographicalSchemaField", "GraphicalSchemaField", "HTMLDocumentField",
+      "InputField", "LabelField", "PDFDocumentField", "PeriodField", "PictureField", "PlannerField",
+      "ProgressBarField", "RadioButtonField", "SpreadSheetDocumentField", "TextDocumentField",
+      "TrackBarField"
+    ]
+  },
   "source": "Манифест gen matrix --kind Configuration --all-values --platform-cases, 8.3.27.2214, XML 2.20. Индексы с нуля, без DefaultConstantForm.",
   "cases": [0, 3, 5, 8, 19, 21, 23, 83, 84, 85, 86, 102, 104, 105, 108, 109, 111, 112, 114, 115, 117, 118, 119, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 161],
   "filled": [14, 16, 18, 26, 29, 31, 33, 35, 37, 39, 45, 48, 51, 54, 57, 60, 63, 66, 69, 72, 77, 80, 88, 90, 93, 95, 97, 99, 101, 156, 159],

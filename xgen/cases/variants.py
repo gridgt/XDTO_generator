@@ -44,6 +44,9 @@ def platform_profile() -> dict:
 
 
 def platform_aliases(version: str | None) -> dict:
+    sample = versioning.sample_profile()
+    if version and version == sample.get("platform_version") and "aliases" in sample:
+        return sample["aliases"]
     profile = platform_profile()
     return profile["aliases"] if version == profile["platform_version"] else {}
 

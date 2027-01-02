@@ -14,16 +14,17 @@ from .errors import XgenError
 UNDECLARED = "omitted, default not in the model"
 VERDICTS = ("written", "empty only", "default", UNDECLARED, "changed", "lost",
             "refused", "not in the source")
+EXTRA_VERDICTS = ("element missing", "not checked", "skipped", "timeout")
 FIELDS = ("area", "type", "property", "value")
 
 
-def _catalog(model, rules):
+def _catalog(model, rules, *, complete=False):
     fm = model.form_model
     if not fm:
         raise XgenError(model.form_model_error or "Нет модели форм платформы")
     profile = form_model.profile()["model"]
-    removed = profile.get("removed_enum_values", {})
-    extra = rules["extra_excluded_pairs"].get(fm.get("platform_version"), [])
+    removed = {} if complete else profile.get("removed_enum_values", {})
+    extra = () if complete else rules["extra_excluded_pairs"].get(fm.get("platform_version"), [])
     excluded = Counter(fm.get("excluded", {}))
     excluded.setdefault("form", fm.get("ignored_count", 0))
     variants = set()
@@ -32,18 +33,18 @@ def _catalog(model, rules):
 
     def add(area, kind, prop, typ, enums):
         values = ("true", "false") if typ == "boolean" else enums.get(typ, ())
-        if area == "md" and kind in rules["service_kinds"]:
+        if not complete and area == "md" and kind in rules["service_kinds"]:
             excluded["service"] += 1
             excluded["service_values"] += len(values)
             return
-        if prop in rules["extension_only"]:
+        if not complete and prop in rules["extension_only"]:
             excluded["extension"] += 1
             excluded["extension_values"] += len(values)
             return
         key = (area, kind, prop)
         if typ == "boolean":
             booleans.add(key)
-        if area == "md" and typ == "ExternalProperty":
+        if not complete and area == "md" and typ == "ExternalProperty":
             excluded["body"] += 1
         elif area == "md" and kind + "." + prop in extra:
             excluded["extra"] += 1
@@ -122,13 +123,14 @@ def _observe(variants, observations, booleans, replacements):
             value = variant_xml.scalar(nodes)
             key = (*prop, value) if value and (*prop, value) in variants else pair
             if native is None:
-                status, reason = "lost", missing
+                status, reason = missing
             else:
                 status, reason = variant_xml.compare(nodes, returned)
             if status == "written" and key[-1]:
                 controls[prop][value] = min(place, controls[prop].get(value, place))
             known = (status == "changed" and key in replacements
-                     and len(returned) == 1 and not len(nodes[0]) and not len(returned[0])
+                     and len(nodes) == len(returned) == 1
+                     and not len(nodes[0]) and not len(returned[0])
                      and nodes[0].attrib == returned[0].attrib
                      and returned[0].text == replacements[key])
             result = status, variant_xml.empty(nodes), known
@@ -169,19 +171,20 @@ class _Row(NamedTuple):
     known_changes: int
     undeclared_count: int
     first_difference: str
+    element_missing_count: int
 
     def fails(self):
         if self.changed_count > self.known_changes:
             return True
         return self.verdict != "refused" and (
-            self.verdict in ("lost", "empty only", "not in the source", UNDECLARED)
-            or self.lost_count > 0 or self.undeclared_count > 0)
+            self.verdict in ("lost", "empty only", "not in the source", UNDECLARED, *EXTRA_VERDICTS)
+            or self.lost_count > 0 or self.element_missing_count > 0 or self.undeclared_count > 0)
 
 
 def _resolve(variants, evidence, refused, declared):
     # Контроль может встретиться позже. Учитываем результат и у значения, и у пары.
     seen, controls, bare = evidence
-    priority = ("written", "empty only", "changed", "default", UNDECLARED, "lost")
+    priority = ("written", "empty only", "changed", "default", UNDECLARED, "lost", *EXTRA_VERDICTS)
     best = {}
     proven = defaultdict(set)
     counts = defaultdict(Counter)
@@ -202,7 +205,7 @@ def _resolve(variants, evidence, refused, declared):
                 counts[target][status] += count
                 if known:
                     counts[target]["known"] += count
-                if status in ("lost", "changed", UNDECLARED):
+                if status in ("lost", "element missing", "changed", UNDECLARED):
                     example = (status == UNDECLARED, known, place, identity, reason)
                     differences[target] = min(example, differences.get(target, example))
     for key in sorted(variants):
@@ -210,7 +213,7 @@ def _resolve(variants, evidence, refused, declared):
         if key in best:
             _, n, place, reason = best[key]
             verdict = priority[n]
-        if key in refused and verdict in ("lost", "not in the source"):
+        if key in refused and verdict in ("lost", "element missing", "not in the source"):
             verdict, place, reason = refused[key]
         matches = ",".join(sorted(proven.get(key, ())))
         if matches == "empty" and verdict != "empty only":
@@ -218,12 +221,13 @@ def _resolve(variants, evidence, refused, declared):
         group = counts[key]
         example = " ".join(differences[key][2:]) if key in differences else ""
         yield key, _Row(verdict, place, reason, matches, group["lost"], group["changed"],
-                        group["known"], group[UNDECLARED], example)
+                        group["known"], group[UNDECLARED], example, group["element missing"])
 
 
 def _markdown(rows, excluded, version):
+    verdicts = VERDICTS + tuple(v for v in EXTRA_VERDICTS if any(r.verdict == v for r in rows.values()))
     empty = sum(row.proven == "empty" for row in rows.values())
-    mixed = sum(row.verdict == "written" and (row.lost_count + row.changed_count > 0)
+    mixed = sum(row.verdict == "written" and (row.lost_count + row.element_missing_count + row.changed_count > 0)
                 for row in rows.values())
     lines = ["# Варианты XDTO " + version, "", "Всего вариантов — %d." % len(rows),
              "Пар, у которых совпало только пустое значение, — %d." % empty,
@@ -249,11 +253,11 @@ def _markdown(rows, excluded, version):
             if section == area:
                 counts[kind]["Значения" if value else "Пары"] += 1
                 counts[kind][row.verdict] += 1
-        lines += ["", "## " + title, "", "| Тип | Пары | Значения | " + " | ".join(VERDICTS) + " |",
-                  "|---|" + "---:|" * (2 + len(VERDICTS))]
+        lines += ["", "## " + title, "", "| Тип | Пары | Значения | " + " | ".join(verdicts) + " |",
+                  "|---|" + "---:|" * (2 + len(verdicts))]
         total = sum(counts.values(), Counter())
         for name, group in [*sorted(counts.items()), ("Итого", total)]:
-            numbers = [str(group[key]) for key in ("Пары", "Значения", *VERDICTS)]
+            numbers = [str(group[key]) for key in ("Пары", "Значения", *verdicts)]
             lines.append("| %s | %s |" % (name, " | ".join(numbers)))
     unknown = [key for key, row in rows.items() if key[-1] and row.undeclared_count]
     if unknown:
@@ -265,23 +269,36 @@ def _markdown(rows, excluded, version):
     return "\n".join(lines) + "\n"
 
 
-def report(model, pairs, dst: Path, refusals=None):
+def report(model, pairs, dst: Path, refusals=None, *, complete=False, timed_out=None, skipped=None):
     """Записать оба отчёта и вернуть счётчики и признак ошибки строгой проверки."""
     for target in (dst / "variants.csv", dst / "summary.md"):
         if target.is_symlink() or (refusals and target.exists() and target.samefile(refusals)):
             raise XgenError("Небезопасный путь отчёта %s" % target)
     rules = json.loads((paths.DATA / "coverage_variants.json").read_text(encoding="utf-8"))
-    variants, excluded, kinds, declared, booleans = _catalog(model, rules)
+    variants, excluded, kinds, declared, booleans = _catalog(model, rules, complete=complete)
     version = model.form_model.get("platform_version") or ""
     refused = _refusals(refusals, variants, version) if refusals else {}
-    evidence = _observe(variants, variant_xml.observations(pairs, kinds), booleans,
+    bodies = None
+    if complete:
+        bodies = {kind: [p.name for p in props if p.type_name == "ExternalProperty"]
+                  for kind, props in model.kinds.items()}
+    evidence = _observe(variants, variant_xml.observations(pairs, kinds, bodies), booleans,
                         _replacements(version))
     rows = dict(_resolve(variants, evidence, refused, declared))
+    for sources, verdict, reason in (
+        (skipped, "skipped", "Импорт группы пропущен по списку. Для проверки нужен --retry-stalled"),
+        (timed_out, "timeout", "Импорт группы не завершился за 600 с. Результат отдельной пары неизвестен"),
+    ):
+        for key, place in (sources or {}).items():
+            if rows[key].verdict == "not in the source":
+                rows[key] = rows[key]._replace(verdict=verdict, place=place, reason=reason)
     dst.mkdir(parents=True, exist_ok=True)
     with (dst / "variants.csv").open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.writer(f, delimiter=";")
-        writer.writerow((*FIELDS, *_Row._fields[:4], "platform_version", *_Row._fields[4:]))
-        writer.writerows((*key, *row[:4], version, *row[4:]) for key, row in rows.items())
+        # Отдельный счётчик пропавших элементов есть только у полного образца.
+        end = None if complete else _Row._fields.index("element_missing_count")
+        writer.writerow((*FIELDS, *_Row._fields[:4], "platform_version", *_Row._fields[4:end]))
+        writer.writerows((*key, *row[:4], version, *row[4:end]) for key, row in rows.items())
     (dst / "summary.md").write_text(_markdown(rows, excluded, version), encoding="utf-8")
     counts = Counter(row.verdict for row in rows.values())
     return counts, any(row.fails() for row in rows.values())

@@ -25,7 +25,7 @@ from pathlib import Path
 from xml.sax.saxutils import unescape
 
 from . import paths
-from .bodies import files as body_files
+from .bodies import files as body_files, templates
 from .proof import digest
 
 MARKER = re.compile(r"<v8:content>(\{.*?\})</v8:content>", re.S)
@@ -85,10 +85,33 @@ def _markers(object_xml: Path) -> dict:
         return {}
 
 
-def _expected_groups(property_name: str) -> tuple[tuple[str, ...], ...]:
+def _expected_groups(property_name: str,
+                     folder: Path | None = None) -> tuple[tuple[str, ...], ...]:
+    """При сравнении выгрузок добавляем файлы, найденные по маске."""
     if property_name.endswith("Module"):
         return (("Ext/%s.bsl" % property_name,),)
-    return PROPERTY_FILES.get(property_name, ())
+    groups = PROPERTY_FILES.get(property_name, ())
+    if property_name == "Template":
+        # Табличный документ пишет Template.xml вне реестра. Страницы
+        # HTML берём по маске для всех языков выгрузки.
+        formats = dict.fromkeys(groups)
+        for entry in templates.registry()["types"].values():
+            files = entry.get("files", (entry,))
+            group = tuple(f["path"] for f in files if f.get("mode") != "html")
+            if group:
+                formats[group] = None
+        groups = tuple(formats)
+    if folder is None:
+        return groups
+    patterns = body_files.settings()["external"]["companions"]["patterns"]
+    result = []
+    for group in groups:
+        pattern = patterns.get(group[0])
+        if pattern:
+            group += tuple(sorted(p.relative_to(folder).as_posix()
+                                  for p in folder.glob(pattern)))
+        result.append(group)
+    return tuple(result)
 
 
 def _expected_files(property_name: str) -> tuple[str, ...]:

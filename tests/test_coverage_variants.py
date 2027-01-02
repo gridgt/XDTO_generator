@@ -88,6 +88,241 @@ class Variants(unittest.TestCase):
         self.assertEqual(len(index), len(rows))
         return index
 
+    def complete_rows(self, source, native):
+        from xgen import coverage_variants
+
+        pairs = [(self.root / "src", self.root / "export")]
+        self.pair(source, native)
+        coverage_variants.report(self.model, pairs, self.dst, complete=True)
+        with (self.dst / "variants.csv").open(encoding="utf-8-sig") as stream:
+            return {(r["type"], r["property"], r["value"]): r
+                    for r in csv.DictReader(stream, delimiter=";")}
+
+    def test_missing_element_is_distinct_from_missing_property(self):
+        rows = self.complete_rows(
+            form('<InputField name="A"><Visible>true</Visible></InputField>'
+                 '<InputField name="B"><Visible>false</Visible></InputField>'),
+            form('<InputField name="B"/>'))
+        gone = rows["InputField", "Visible", "true"]
+        self.assertEqual(gone["verdict"], "element missing")
+        self.assertEqual(gone["lost_count"], "0")
+        self.assertEqual(rows["InputField", "Visible", "false"]["verdict"], "lost")
+        self.assertEqual(rows["InputField", "Visible", ""]["verdict"], "lost")
+
+    def test_written_value_still_reports_missing_element(self):
+        from xgen import coverage_variants
+
+        self.only_root("Mode", "Mode")
+        pairs = [(self.root / "src", self.root / "export")]
+        for name, value in (("a", "One"), ("b", "Two"), ("gone", "One")):
+            for side in pairs[0]:
+                side.mkdir(exist_ok=True)
+                if name != "gone" or side.name == "src":
+                    (side / (name + ".xml")).write_text(f"<Form><Mode>{value}</Mode></Form>")
+        counts, failed = coverage_variants.report(self.model, pairs, self.dst, complete=True)
+        self.assertEqual(counts, {"written": 3})
+        self.assertTrue(failed)
+        with (self.dst / "variants.csv").open(encoding="utf-8-sig") as stream:
+            rows = {r["value"]: r for r in csv.DictReader(stream, delimiter=";")}
+        for value in ("", "One"):
+            self.assertEqual(rows[value]["element_missing_count"], "1")
+            self.assertIn("gone.xml Form", rows[value]["first_difference"])
+        self.assertEqual(rows["Two"]["element_missing_count"], "0")
+        self.assertIn("в других местах — 2.", (self.dst / "summary.md").read_text(encoding="utf-8"))
+
+    def test_configuration_does_not_load_external_files(self):
+        kinds = ("ExternalReport", "ExternalDataProcessor")
+        self.model.kinds["MetaDataObject"] = [prop(k, k) for k in kinds]
+        for kind in kinds:
+            self.model.kinds[kind] = [prop("Name", "string")]
+        source = '<MetaDataObject xmlns="http://v8.1c.ru/8.3/MDClasses">' + "".join(
+            f'<{k} uuid="abc"><Properties><Name>A</Name></Properties></{k}>' for k in kinds)
+        rows = self.complete_rows(source + "</MetaDataObject>", "")
+        for kind in kinds:
+            for key in [(kind, "Name", ""), ("MetaDataObject", kind, "")]:
+                self.assertEqual(rows[key]["verdict"], "not checked")
+                self.assertIn("EPF", rows[key]["reason"])
+                self.assertEqual(rows[key]["lost_count"], "0")
+
+    def test_full_model_follows_child_items_and_inherits_domains(self):
+        import sample_forms
+        from xgen import coverage_variants
+
+        data = """<model xmlns="http://v8.1c.ru/8.1/xdto">
+          <package targetNamespace="http://v8.1c.ru/8.3/xcf/logform">
+            <valueType name="Scroll" memberTypes="{other}Mode {xs}boolean"/>
+            <objectType name="ChildItems"><property name="Panel" type="lf:NewPanel"/></objectType>
+            <objectType name="PredefinedChildItems"><property name="Menu" type="lf:Menu"/></objectType>
+            <objectType name="NewPanel" base="lf:PredefinedChildItems">
+              <property name="Direction" type="other:Direction" form="Attribute"/>
+              <property name="Scroll" type="lf:Scroll"/>
+            </objectType>
+            <objectType name="Form"><property name="ChildItems" type="lf:ChildItems"/></objectType>
+          </package></model>"""
+        external = XDToModel({"Direction": ["Left", "Right"]}, {}, set(), [])
+        with patch("sample_forms.platform.find"), patch.object(
+                form_model, "_read_form_xdto", return_value=(None, data)), patch.object(
+                XDToModel, "from_platform_bin", return_value=external):
+            full = sample_forms.complete(self.model)
+        keys, _, kinds, *_ = coverage_variants._catalog(full, {}, complete=True)
+        self.assertEqual(kinds, {"Form", "NewPanel"})
+        self.assertIn(("form", "Form", "ChildItems", ""), keys)
+        self.assertIn(("form", "NewPanel", "Direction", "Left"), keys)
+        self.assertIn(("form", "NewPanel", "Menu", ""), keys)
+        self.assertEqual({key[-1] for key in keys if key[2] == "Scroll"},
+                         {"", "true", "false", "One", "Two"})
+        self.assertNotIn("Scroll", self.model.form_model["enums"])
+
+    def test_root_bar_with_only_attributes_is_a_real_probe(self):
+        from xgen import coverage_variants
+
+        self.model.form_model["kinds"].append(dict(element="AutoCommandBar", properties=[
+            dict(name="DisplayImportance", type="Mode")]))
+        pairs = [(self.root / "src", self.root / "export")]
+        xml = '<Form><AutoCommandBar name="" id="-1" DisplayImportance="One"/></Form>'
+        self.pair(xml, xml)
+        coverage_variants.report(self.model, pairs, self.dst, complete=True)
+        with (self.dst / "variants.csv").open(encoding="utf-8-sig") as stream:
+            row, = (r for r in csv.DictReader(stream, delimiter=";")
+                    if r["type"] == "AutoCommandBar" and r["value"] == "One")
+        self.assertEqual(row["verdict"], "written")
+
+    def test_timeout_requires_source_and_keeps_a_measured_result(self):
+        import sample_forms
+        from xgen import coverage_variants
+
+        self.model.form_model["predefined_children"] = ["Menu", "Tooltip", "Other"]
+        self.model.form_model["root_properties"].extend(
+            dict(name=n, type=n) for n in self.model.form_model["predefined_children"])
+        relative = "predefined/src/Catalogs/A/Forms/F/Ext/Form.xml"
+        path = self.root / relative
+        path.parent.mkdir(parents=True)
+        path.write_text("<Form><Menu/><Tooltip/></Form>")
+        stalled = sample_forms.residual_sources(self.root, self.model)
+        pairs = [(self.root / "src", self.root / "export")]
+        self.pair("<Form><Menu>ok</Menu></Form>", "<Form><Menu>ok</Menu></Form>")
+        coverage_variants.report(self.model, pairs, self.dst, complete=True, timed_out=stalled)
+        with (self.dst / "variants.csv").open(encoding="utf-8-sig") as stream:
+            rows = {r["property"]: r for r in csv.DictReader(stream, delimiter=";") if r["area"] == "form"}
+        self.assertEqual(rows["Menu"]["verdict"], "written")
+        self.assertEqual(rows["Tooltip"]["verdict"], "timeout")
+        self.assertEqual(rows["Tooltip"]["place"], relative)
+        self.assertEqual(rows["Other"]["verdict"], "not in the source")
+
+        coverage_variants.report(self.model, pairs, self.dst, complete=True, skipped=stalled)
+        with (self.dst / "variants.csv").open(encoding="utf-8-sig") as stream:
+            rows = {r["property"]: r for r in csv.DictReader(stream, delimiter=";") if r["area"] == "form"}
+        self.assertEqual(rows["Menu"]["verdict"], "written")
+        self.assertEqual(rows["Tooltip"]["verdict"], "skipped")
+        self.assertEqual(rows["Other"]["verdict"], "not in the source")
+
+    def test_full_sample_counts_attributes_children_and_external_bytes(self):
+        from xgen import coverage_variants
+
+        self.model.form_model["root_properties"].extend([
+            dict(name="ChildItems", type="ChildItems"), dict(name="version", type="string")])
+        self.model.form_model["enums"]["TableFieldEditMode"].append("Enter")
+        self.model.kinds["MetaDataObject"] = [prop("Configuration", "Configuration")]
+        form_xml = '<Form version="2.20"><EditMode>Enter</EditMode><ChildItems/></Form>'
+        pairs = [(self.root / "src", self.root / "export")]
+        for side, body in (("src", "A"), ("export", "B")):
+            folder = self.root / side
+            (folder / "Ext").mkdir(parents=True)
+            (folder / "Configuration.xml").write_text(config("One"))
+            (folder / "Ext/Help.xml").write_text(f"<Help>{body}</Help>")
+            (folder / "Form.xml").write_text(form_xml)
+        coverage_variants.report(self.model, pairs, self.dst, complete=True)
+        with (self.dst / "variants.csv").open(encoding="utf-8-sig") as stream:
+            rows = {(r["type"], r["property"], r["value"]): r["verdict"]
+                    for r in csv.DictReader(stream, delimiter=";")}
+        self.assertEqual(rows["Configuration", "Help", ""], "changed")
+        self.assertEqual(rows["MetaDataObject", "Configuration", ""], "written")
+        self.assertEqual(rows["Form", "ChildItems", ""], "empty only")
+        self.assertEqual(rows["Form", "version", ""], "written")
+        self.assertEqual(rows["Form", "EditMode", "Enter"], "written")
+        self.assertEqual(rows["Attribute", "ObjectBelonging", "One"], "not in the source")
+        self.assertEqual(rows["CommonModule", "Client", ""], "not in the source")
+
+    def test_external_companions_are_compared_by_name_and_content(self):
+        for name in ("Template", "Form"):
+            self.model.kinds["Configuration"].append(prop(name, "ExternalProperty"))
+        for expected, pages in (("written", {"ru": "R", "en": "E"}),
+                                ("changed", {"en": "E"}),
+                                ("changed", {"en": "E", "ru": "X"}),
+                                ("changed", {"en": "E", "uk": "R"})):
+            with self.subTest(pages=pages):
+                for side, languages in (("src", {"en": "E", "ru": "R"}), ("export", pages)):
+                    ext = self.root / side / "sample/Ext"
+                    for name in ("Help", "Template", "Form"):
+                        (ext / name).mkdir(parents=True)
+                        (ext / (name + ".xml")).write_text("<Body/>")
+                    for lang, text in languages.items():
+                        (ext / "Help" / (lang + ".html")).write_text(text)
+                    (ext / "Template/ru.html").write_text(side)
+                    if side == "src":
+                        (ext / "Form/Module.bsl").write_text("test")
+                rows = self.complete_rows(config("One"), config("One"))
+                self.assertEqual(rows["Configuration", "Help", ""]["verdict"], expected)
+                for name in ("Template", "Form"):
+                    self.assertEqual(rows["Configuration", name, ""]["verdict"], "changed")
+
+    def test_template_formats_are_compared_together_and_separately(self):
+        self.model.kinds["Configuration"].append(prop("Template", "ExternalProperty"))
+        for suffix in ("bin", "txt", "mxl"):
+            for expected in ("written", "changed", "lost"):
+                with self.subTest(suffix=suffix, expected=expected):
+                    for side in ("src", "export"):
+                        ext = self.root / side / "sample/Ext"
+                        ext.mkdir(parents=True)
+                        if expected == "changed":
+                            (ext / "Template.xml").write_text("<Body/>")
+                        if side == "src" or expected != "lost":
+                            data = side.encode() if expected == "changed" else b"same"
+                            (ext / ("Template." + suffix)).write_bytes(data)
+                    rows = self.complete_rows(config("One"), config("One"))
+                    self.assertEqual(rows["Configuration", "Template", ""]["verdict"], expected)
+
+    def test_external_companions_follow_registry_without_main_file(self):
+        from xgen.bodies import files
+        from xgen.variant_xml import _external
+
+        (self.root / "Ext").mkdir()
+        (self.root / "Ext/extra.txt").write_bytes(b"body")
+        props = {"Rights": []}
+        patterns = files.settings()["external"]["companions"]["patterns"]
+        with patch.dict(patterns, {"Ext/Rights.xml": "Ext/*.txt"}):
+            _external(self.root, ["Rights"], props)
+        self.assertEqual([p.get("path") for p in props["Rights"]], ["Ext/extra.txt"])
+
+    def test_external_paths_are_sorted_unique_and_keep_partial_pictures(self):
+        from xgen.variant_xml import _external
+
+        paths = ["Ext/Template.bin", "Ext/Template.txt", "Ext/Template.xml",
+                 "Ext/Template/en.html", "Ext/Template/ru.html"]
+        for path in reversed(paths + ["Ext/Picture.xml"]):
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_bytes(b"body")
+        props = {"Template": [], "Picture": []}
+        _external(self.root, ["Template", "Picture", "Template"], props)
+        self.assertEqual([p.get("path") for p in props["Template"]], paths)
+        self.assertEqual([p.get("path") for p in props["Picture"]], ["Ext/Picture.xml"])
+
+    def test_repeated_values_keep_the_full_sequence_for_comparison(self):
+        def field(*values):
+            tags = "".join(f"<Visible>{value}</Visible>" for value in values)
+            return form('<InputField name="A">' + tags + '</InputField>')
+
+        repeated = field("false", "false", "false")
+        self.pair(repeated, repeated)
+        self.pair(repeated, field("false"))
+        mixed = field("true", "false")
+        self.pair(mixed, mixed)
+        rows = self.count()
+        row = rows["form", "InputField", "Visible", "false"]
+        self.assertEqual(row["verdict"], "written")
+        self.assertEqual(row["changed_count"], "1")
+        self.assertEqual(rows["form", "InputField", "Visible", "true"]["verdict"], "not in the source")
+
     def test_exclusions_keep_values_and_separate_form_areas(self):
         self.pair('<MetaDataObject><Form uuid="a"><Properties><Title/></Properties></Form>'
                   '</MetaDataObject>', '<Form><Title/></Form>')
@@ -379,6 +614,17 @@ class Variants(unittest.TestCase):
             self.assertEqual((row["verdict"], row["known_changes"], row["changed_count"]),
                              ("written", "1", "2"))
             self.assertIn("4/sample.xml", row["first_difference"])
+
+    def test_strict_rejects_known_replacement_that_drops_a_repeated_tag(self):
+        self.only_root("Mode", "Mode")
+        rule = {"kinds": ["Form"], "property": "Mode", "values": {"One": "Two"}}
+        observations = [{"platform_version": "8.3.27.2214", "changed": [rule]}]
+        second = "<Form><Mode>Two</Mode></Form>"
+        self.pair("<Form><Mode>One</Mode><Mode>One</Mode></Form>", second)
+        self.pair(second, second)
+        with patch.dict(form_model.profile()["cases"], export_observations=observations):
+            row = self.count("--strict", code=1)["form", "Form", "Mode", "One"]
+        self.assertEqual((row["verdict"], row["known_changes"]), ("changed", "0"))
 
     def test_strict_single_property_and_missing_model_default(self):
         self.only_root("Mode", "Mode")

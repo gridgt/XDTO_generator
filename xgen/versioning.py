@@ -19,6 +19,22 @@ DEFAULT_XML_VERSION = "2.20"
 
 _CURRENT = ContextVar("xgen_xml_version", default=DEFAULT_XML_VERSION)
 _MODEL = ContextVar("xgen_model", default=None)
+_SAMPLE = ContextVar("xgen_sample", default=None)
+
+
+def sample_profile() -> dict:
+    return _SAMPLE.get() or {}
+
+
+@contextmanager
+def use_sample(profile: dict):
+    """Измерения образца не меняют правила обычных команд генератора."""
+    token = _SAMPLE.set(profile)
+    try:
+        with use(profile["xml_version"]):
+            yield
+    finally:
+        _SAMPLE.reset(token)
 
 
 def current() -> str:

@@ -268,7 +268,11 @@ def refusal(spec: dict, version: str | None) -> dict | None:
     if value.count("<v8:Type>") < 2:
         return None
     path = paths.DATA / "refused.json"
-    for rule in json.loads(path.read_text(encoding="utf-8"))["refused"]:
+    rules = json.loads(path.read_text(encoding="utf-8"))["refused"]
+    sample = versioning.sample_profile()
+    if version and version == sample.get("platform_version"):
+        rules.extend(sample.get("refused", []))
+    for rule in rules:
         if (rule.get("platform_version", version) == version
                 and rule["kind"] == spec["kind"] and rule["property"] == spec["property"]
                 and rule["value"] == "composite"):

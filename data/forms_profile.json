@@ -2,9 +2,9 @@
   "schema_version": 1,
   "source": "проба платформы: XDTO mngbase_root.res (8.3.7–8.5.4), выгрузки управляемых форм и импорт/экспорт",
   "provenance": {
-    "model_ignored": "XDTO-свойства, которых нет в выгрузке формы; проба по всем видам элементов",
-    "model_ignored_when": "дополнительные исключения XDTO платформ с SelectedItemsActionsPanel",
-    "model_removed_enum_values": "значения перечислений, которые платформа не принимает в модели форм",
+    "model_ignored": "Фильтр свойств для совместимости с прежней матрицей. В sample.py каждое свойство входит в подсчёт.",
+    "model_ignored_when": "Дополнительный фильтр прежней матрицы при наличии SelectedItemsActionsPanel. Результаты проб по сборкам приведены в SAMPLE.md.",
+    "model_removed_enum_values": "Фильтр значений прежней матрицы. Приём и сохранение EditMode=Enter проверяются отдельно в sample.py.",
     "model_simple_types": "простые XSD-типы logform → форма значения (XSD v8.1c.ru-8.3-xcf-logform.xsd)",
     "model_kinds_since": "появление видов logform по пробам ресурсов: PDFDocumentField есть с 8.3.21 и отсутствует в 8.3.7–8.3.20",
     "model_domains": "домены значений color/font/picture для элементов форм, проверены импортом/экспортом 8.3.27.2214, 8.5.1.1529 и 8.5.4.2072",
